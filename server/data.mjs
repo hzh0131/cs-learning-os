@@ -1,3 +1,4 @@
+import {workLeft} from '../public/budget.js';
 import {taskStates,kinds,fields,layout,monday,shift} from '../public/model.js';
 import {all,one,query,fail,sign,equal,digest} from './common.mjs';
 const metadata=['id','kind','title','version','created','updated','completed'];
@@ -74,6 +75,12 @@ export async function preview(db,admin,who,state,b){
    if(op.action==='create'&&before||op.action==='update'&&!before)fail(409,'记录已存在或已移除。');
    if(!rec||typeof rec!=='object'||Array.isArray(rec)||['version','created','updated','completed','__proto__','constructor','prototype'].some(k=>Object.hasOwn(rec,k)))fail(422,'记录字段无效。');
    after={...(op.action==='update'?ordinary(before):{status:'未开始'}),...rec,id};
+   // A manual estimate applies after this entry. Later sessions consume it.
+   if(mode==='edit' && before?.kind==='task' && before.remaining != null &&
+      rec.remaining===undefined && rec.actual!==undefined){
+    const delta=Math.max(0,(rec.actual??0)-(before.actual??0));
+    after.remaining=Math.max(0,before.remaining-delta);
+   }
    for(const k of Object.keys(after))if(after[k]===null)delete after[k];
    if(before&&after.kind!==before.kind)fail(422,'记录类型不可变更。');validate(after);
    const clean=ordinary(after);
@@ -94,6 +101,10 @@ export async function preview(db,admin,who,state,b){
    if(next.has(id))continue;
    if(seen.has(id))fail(409,'不能同时顺延和删除次日任务。');
    const copy={...ordinary(after),id,status:'未开始',week:monday(shift(date,1))};
+   const left=workLeft(after);
+   if(left===null)delete copy.expected;
+   else copy.expected=left;
+   delete copy.remaining;
    delete copy.actual;
    for(const key of ['start','due'])if(copy[key])copy[key]=shift(copy[key],1);
    validate(copy);

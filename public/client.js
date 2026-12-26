@@ -11,7 +11,10 @@ export async function proof(password,saltValue){
  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('learning-os/v1/'+saltValue),iterations:600000,hash:'SHA-256'},key,256);
  return Array.from(new Uint8Array(bits),n=>n.toString(16).padStart(2,'0')).join('');
 }
-export async function refresh(){Object.assign(state,await api('state'));state.history=(await api('history')).entries}
+export async function refresh(){
+ const [snapshot,budget,history]=await Promise.all([api('state'),api('budget'),api('history')]);
+ Object.assign(state,snapshot,{budget,history:history.entries});
+}
 export const byId=id=>state.records.find(r=>r.id===id);
 export const of=k=>state.records.filter(r=>r.kind===k).sort((a,b)=>(a.order??9999)-(b.order??9999)||a.title.localeCompare(b.title,'zh-CN',{numeric:true}));
 export const pageInfo={classes:['课内任务','Coursework'],home:['概览','Overview'],outside:['课外任务','Independent study'],plan:['学习计划','Weekly planner'],routes:['学习路线','Curriculum'],projects:['工程项目','Project notebook'],goals:['竞赛与目标','Objectives'],abilities:['能力成长','Evidence'],assets:['学习资产','Library'],stats:['学习统计','Activity'],bridge:['AI 学习同步','Learning sync'],manage:['AI 管理','Agent access'],settings:['系统设置','Preferences']};

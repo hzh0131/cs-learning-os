@@ -401,3 +401,11 @@ body {
  .is-scrolling {scrollbar-color:light-dark(rgba(65,91,120,.66),rgba(196,214,237,.68)) transparent;transition-duration:70ms}
 }
 @media(prefers-reduced-motion:reduce){html,.entries,.sidebar,dialog {transition:none}}
+
+#weekly-budget .actions {flex-wrap:wrap;margin-block:14px;gap:6px}
+#weekly-budget .busy-row {display:grid;grid-template-columns:1.3fr 1fr 1fr auto;align-items:end;gap:8px;margin-top:12px}
+#weekly-budget :is(label,input,select) {min-width:0;max-width:100%}
+#weekly-budget button {min-height:38px}
+@media(max-width:600px){
+  #weekly-budget .busy-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1,3 +1,5 @@
+import {openBudget} from './week-editor.js';
+import {workLeft} from './budget.js';
 import {updateCapacity} from './agenda.js';
 import {weekHeader} from './agenda.js';
 import {bindMap} from './treemap.js';
@@ -15,7 +17,7 @@ $('.skiplink').addEventListener('click',e=>{const main=$('#main');if(main){e.pre
 const brand='<div class="brand"><span class="brandmark">'+icon('stack')+'</span><div class="brandname">栈间<small>CS Learning OS</small></div></div>';
 const navIcon=k=>k==='bridge'?'manage':k==='classes'?'assets':k==='stats'?'abilities':k;
 function lock(){
- drafts.clear();authenticated=false;s.records=[];s.history=[];s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
+ drafts.clear();authenticated=false;s.records=[];s.history=[];s.budget=null;s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
  const setup=!s.initialized;
  app.innerHTML='<main class="loginwrap" id="main"><section class="loginart">'+brand+'<div><div class="eyebrow">STACK SPACE</div><h1>这一周，<br>从今天开始。</h1><p>安排每日任务，记录学习进度。</p></div>'+'</section><section class="logincard"><div class="eyebrow">PERSONAL WORKSPACE</div><h2>'+(setup?'建立你的工作台':'欢迎回来')+'</h2><p class="muted">'+(setup?'设置一个只有你知道的管理员密码，开始记录学习进度。':'输入管理员密码，继续上次的学习。')+'</p><form id="authform">'+(setup&&!setupKey?'<label class="field">初始化密钥<input name="key" type="password" required autocomplete="off"></label>':'')+'<label class="field">管理员密码<input type="password" name="pass" autocomplete="'+(setup?'new-password':'current-password')+'" '+(setup?'minlength="12" maxlength="300" placeholder="至少 12 个字符"':'')+' required></label>'+(setup?'<label class="field">再次输入密码<input type="password" name="repeat" required autocomplete="new-password"></label>':'')+'<p class="auth-error notice-error" role="alert"></p><button class="primary">'+(setup?'创建并进入':'进入工作台')+'</button></form><p class="muted">'+(setup?'本地双击启动脚本会自动填入初始化密钥。':'此浏览器最多保持登录 90 天，可在设置中随时撤销。')+'</p></section></main>';
 }
@@ -66,6 +68,7 @@ function policyError(e){
  else notify(e.message);
 }
 async function onAction(a,id,el){
+ if(a==='budget')return openBudget(show);
  if(a==='close'){close();return}
  if(a==='nav'){if($('#dialog').open)close();await navigate(id);return}
  if(a==='menu'){const open=$('.shell').classList.toggle('menu-open');$('.mobilemenu')?.setAttribute('aria-expanded',String(open));return}
@@ -93,9 +96,22 @@ async function onAction(a,id,el){
    '<label class="field">优先级<select name="priority">'+options([['','未指定'],'高','中','低'],r.priority||'')+'</select></label>'+
    '<label class="field">预计总分钟<input type="number" min="0" max="10000000" name="expected" value="'+(r.expected??'')+'"></label>'+
    '<label class="field">本次增加分钟（已记 '+(r.actual||0)+'）<input autofocus type="number" name="extra" min="0" max="10000000" placeholder="0"></label>'+
+   '<label class="field wide">剩余分钟 · 顺延时作为次日预计用时<input type="number" name="remaining" min="1" max="10000000" value="'+(r.remaining||'')+'" placeholder="'+(workLeft(r)??'请重新估时')+'"></label>'+
+   '<small class="wide muted">留空按预计减已记自动估算。手动填写本次记录后的剩余时间。</small>'+
    '<label class="field wide">追加备注<textarea name="note" rows="2" placeholder="这次做到哪里了？"></textarea></label></div>'+
    '<div class="actions"><button type="submit" class="primary">保存</button><button type="submit" name="finish" value="yes">保存并完成</button>'+
    action('view','详情',id,'ghost')+'</div></form>');
+  const log=$('#tasklog'), left=log.elements.remaining;
+  log.addEventListener('input',event=>{
+   if(event.target===left)left.dataset.edited='1';
+   const extra=Number(log.elements.extra.value);
+   if(!left.dataset.edited && r.remaining!=null){
+    left.value=Math.max(0,r.remaining-extra)||'';
+    left.placeholder='请重新估时';
+   }else{
+    left.placeholder=workLeft({expected:Number(log.elements.expected.value),actual:(r.actual||0)+extra})??'请重新估时';
+   }
+  });
   return
  }
  if(a==='begin'){await saveOps([{action:'update',id,record:{status:'进行中'}}],show);return}
@@ -139,6 +155,8 @@ document.addEventListener('submit',async e=>{
   if(data.get('expected')!==String(r.expected??''))record.expected=data.get('expected')===''?null:Number(data.get('expected'));
   if(data.get('priority')!==(r.priority||''))record.priority=data.get('priority')||null;
   if(Number(data.get('extra')))record.actual=(r.actual||0)+Number(data.get('extra'));
+  const left=data.get('remaining');
+  if(f.elements.remaining.dataset.edited)record.remaining=left?Number(left):null;
   const note=data.get('note').trim();
   if(note)record.description=[r.description,day()+' '+note].filter(Boolean).join('\n\n');
   await saveOps([{action:'update',id:r.id,record}],show,revision);return
@@ -150,7 +168,7 @@ document.addEventListener('submit',async e=>{
   await saveOps([{action:'create',record:{...newRecord('task',f.id==='class-add'),title,...(expected?{expected}:{})}}],()=>{if(drafts.get(key)===draft)drafts.delete(key);return show()});
   $('#'+f.id+' input')?.focus({preventScroll:true});return
  }
- if(f.id==='record-form'){const {record:r,revision}=s.edit;const value=readForm(r,f);await saveOps([byId(r.id)?{action:'update',id:r.id,record:value}:{action:'create',record:{id:r.id,kind:r.kind,...value}}],show,revision);return}
+ if(f.id==='record-form'){const {record:r,revision}=s.edit;const value=readForm(r,f);if(value.remaining===r.remaining)delete value.remaining;await saveOps([byId(r.id)?{action:'update',id:r.id,record:value}:{action:'create',record:{id:r.id,kind:r.kind,...value}}],show,revision);return}
  if(f.id==='bulkform'){const data=new FormData(f),patch=Object.fromEntries([...data].filter(([,v])=>v));if(patch.week)patch.week=monday(patch.week);await displayPreview({revision:s.revision,ops:[...s.selected].map(id=>({action:'update',id,record:patch}))});return}
  await adminSubmit(f,show);
  }catch(err){policyError(err)}finally{if(button)button.disabled=false}
@@ -166,6 +184,12 @@ document.addEventListener('change',async e=>{try{const t=e.target;
  }
  if(t.matches('[data-status]')){
   const id=t.dataset.status, previous=byId(id).status;
+  if(t.value==='顺延' && previous!=='顺延'){
+   t.value=previous;
+   await onAction('log-task',id);
+   $('#tasklog select[name=status]').value='顺延';
+   return;
+  }
   t.disabled=true;
   try {await saveOps([{action:'update',id,record:{status:t.value}}],show)}
   catch(err){t.value=previous;throw err}

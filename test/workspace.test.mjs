@@ -89,3 +89,20 @@ test('safe Markdown and task form rendering use escaped content',()=>{
  assert.match(art(),/0x3F800000/);
  assert.match(form({id:'a',kind:'task',title:'<example>',week:monday()},[]),/&lt;example&gt;/);
 });
+
+test('weekly budget is private, validated and versioned independently', async t=>{
+ const {db,api,proof,login,setup}=rig();
+ t.after(()=>db.close());
+ await setup();
+ const auth=await login();
+ const days=Array.from({length:7},()=>({start:480,end:1380,reserve:15,busy:[{label:'数学',start:540,end:600}]}));
+ const payload={days,version:0};
+ assert.equal((await api('budget',undefined,auth)).data.days,null);
+ await api('budget',{...payload,days:days.slice(1)},auth,422);
+ await api('budget',payload,auth);
+ await api('budget',payload,auth,409);
+ assert.deepEqual((await api('budget',undefined,auth)).data,{days,version:1});
+ const {data}=await api('security/token',{proof,label:'Reader',scope:'read',days:30},auth,201);
+ await api('budget',undefined,{Authorization:'Bearer '+data.token},403);
+ assert.equal((await api('state',undefined,auth)).data.revision,0);
+});

@@ -1,3 +1,4 @@
+import {available,workLeft,pressure} from './budget.js';
 import {day, monday, shift, taskStates as states, counted, plannedTask, tally} from './model.js';
 import {state as s, of, byId, inWeek} from './client.js';
 import {action, icon, esc, options} from './ui.js';
@@ -101,7 +102,7 @@ function column(d,items,max,i){
 
 function taskLine(t,i) {
   const range=t.start&&t.due&&t.start!==t.due?short(t.start)+'–'+short(t.due):short(t.start||t.due||'')||'待安排';
-  const meta=[t.track==='课内'&&'课内',range,t.expected?t.expected+' 分':'未估时',t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
+  const meta=[t.track==='课内'&&'课内',range,t.expected?t.expected+' 分':'未估时',workLeft(t)&&counted(t)&&!done(t)?'剩余 '+workLeft(t)+' 分':'',t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
   return '<div data-pair="'+i+'" class="entry '+hue(t)+(done(t)?' finished':'')+'">'+
     '<div class="entrytop">'+action('toggle-task','<span class="sr">'+(done(t)?'重新打开':'完成')+esc(t.title)+'</span><i></i>',t.id,'tick')+
     action('view','<strong><em>'+number(i)+'</em>'+esc(t.title)+'</strong><small>'+esc(meta.join(' · '))+'</small>',t.id,'taskname')+'</div>'+
@@ -137,26 +138,28 @@ function workMap(items,weight,heading,course){
 }
 
 // Shanghai midnight, independent of the browser's local timezone.
-export function capacity(tasks,now=new Date()){
+export function capacity(tasks,now=new Date(),days=null){
   const date=day(now);
-  const remaining=Math.max(1,Math.ceil((Date.parse(date+'T00:00:00+08:00')+86400000-now.getTime())/60000));
+  const remaining=available(days,now);
   const visible=tasks.filter(t=>t.kind==='task'&&t.status!=='已归档'&&onDate(t,date));
   const all=visible.filter(counted);
   const progress=breakdown(visible,daily);
   const open=all.filter(t=>!done(t));
-  const needed=sum(open,daily),ratio=needed/remaining;
-  const stops=[[61,189,142],[91,155,240],[247,149,62]];
-  const pos=Math.min(1,ratio)*2,lo=pos<1?0:1;
-  const color=stops[lo].map((v,i)=>Math.round(v+(stops[lo+1][i]-v)*(pos-lo)));
-  const coursework=sum(open.filter(t=>t.track==='课内'),daily);
-  return {...progress,skips:visible.filter(skipped).length,all,remaining,needed,ratio,color,coursework,outside:Math.max(0,needed-coursework),unknown:open.filter(t=>!total(t)).length};
+  // Split only outstanding work over the days still available.
+  const share=t=>(workLeft(t)??0)/(t.due ? 1+(Date.parse(t.due)-Date.parse(date))/86400000 : 1);
+  const needed=sum(open,share);
+  const coursework=sum(open.filter(t=>t.track==='课内'),share);
+  return {...progress,...pressure(needed,remaining),skips:visible.filter(skipped).length,
+    all,remaining,needed,coursework,outside:Math.max(0,needed-coursework),
+    unknown:open.filter(t=>workLeft(t)===null).length};
+
 }
 
 const duration=n=>n<60?fmt(n)+' 分':Math.floor(n/60)+' 小时'+(n%60?' '+fmt(n%60)+' 分':'');
 export function updateCapacity(root){
   const bar=root.querySelector('.capacity');
   if(!bar)return;
-  const progress=capacity(s.records);
+  const progress=capacity(s.records,new Date(),s.budget?.days);
   const {completed,planned,skips,all,remaining,needed,ratio,color,unknown,coursework,outside}=progress;
   const pct=Math.round(ratio*100);
   bar.style.setProperty('--pressure','rgb('+color.join(' ')+')');
@@ -164,10 +167,11 @@ export function updateCapacity(root){
   bar.querySelector('.completion b').textContent=progress.pct;
   bar.querySelector('.completion span').textContent='完成 '+fmt(completed)+' 分 · 跳过 '+fmt(progress.omitted)+' 分 · 共 '+fmt(planned)+' 分';
   bar.querySelector('.pressure progress').value=Math.min(1,ratio);
-  bar.querySelector('.pressure b').textContent=pct+'%';
-  bar.querySelector('.pressure span').textContent=duration(needed)+' / 距午夜 '+duration(remaining);
+  bar.querySelector('.pressure b').textContent=Number.isFinite(ratio)?pct+'%':'无余量';
+  bar.querySelector('.pressure span').textContent=duration(needed)+' / 可用 '+duration(remaining);
   bar.querySelector('.overview-count').textContent=short(day())+'　已完成 '+count(all)+' / '+(all.length+skips)+' 项'+(skips?' · 跳过 '+skips+' 项':'');
-  bar.querySelector('.balance').textContent=(ratio>1?'超出 '+duration(needed-remaining):'余量 '+duration(remaining-needed))+(unknown?' · '+unknown+' 项未估时':'');
+  bar.querySelector('.pressure em').textContent=unknown && ratio<=1?'待估时':progress.label;
+  bar.querySelector('.balance').textContent=(ratio>1?'超出 '+duration(needed-remaining):'余量 '+duration(remaining-needed))+(unknown?' · '+unknown+' 项待估时':'');
   for(const [id,label,minutes] of [['os','课外',outside],['course','课内',coursework]]){
     const group=all.filter(t=>(t.track==='课内')===(id==='course'));
     const btn=bar.querySelector('[data-id="'+id+'"]');
@@ -205,7 +209,7 @@ export function home(){
   return (only?'':'<section class="capacity" aria-label="今日概览"><div class="dayinfo"><div class="daytitle"><h2>今日概览</h2><small class="overview-count"></small></div>'+
     '<div class="meter completion"><em>计划完成</em><b></b><div class="stack-slot"></div><span></span></div>'+
     '<div class="meter pressure"><em>时间占用</em><b></b><progress max="1" aria-label="今日未完成计划占剩余时间"></progress><span></span></div>'+
-    '<div class="daydetail">未完成用时 / 距午夜<small class="balance"></small></div></div>'+
+    '<div class="daydetail">剩余工作量 / 可用时间<small class="balance"></small></div></div>'+
     '<div class="daylinks">'+['os','course'].map(id=>action('jump-today','<em></em><strong></strong>'+icon('right'),id,'daylink')).join('')+'</div></section>')+
     '<section class="timeline"><div class="weekstat"><div>整周完成 <b>'+count(tasks)+' / '+planCount(tasks)+' 项</b></div>'+
     segments(weekProgress)+

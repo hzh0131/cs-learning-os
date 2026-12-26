@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS time_budget (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  version INTEGER NOT NULL,
+  days TEXT
+);
+INSERT OR IGNORE INTO time_budget VALUES (1, 0, NULL);
