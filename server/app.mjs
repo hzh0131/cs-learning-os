@@ -30,10 +30,16 @@ async function route(req,env,asset){
  if(path==='bridge')return bridge(req,env,who);
  if(path==='logout'||path==='security'||path.startsWith('security/'))return security(req,db,admin,who,path,req.method==='POST'?await body(req):{});
  if(req.method==='GET'){
+  if(path==='sessions'){
+   if(who.kind!=='session')fail(403,'请使用管理员会话。');
+   return json({entries:await all(db,'SELECT started,ended,credited FROM study_sessions WHERE task=? ORDER BY rowid DESC LIMIT 30',url.searchParams.get('task'))});
+  }
   if(path==='history'){return json({entries:(await all(db,'SELECT revision,actor,source,stamp,diff FROM journal ORDER BY revision DESC LIMIT 100')).map(({diff,...r})=>({...r,changes:JSON.parse(diff).map(({before,after})=>({id:(after||before).id,title:(after||before).title,action:before?after?'修改':'删除':'新增'}))}))})}
   if(path==='schema')return json({version:1,kinds,fields,layout});
   if(!['state','summary','records','export'].includes(path))fail(404,'接口不存在。');
-  const s=await snapshot(db);if(path==='state')return json(s);
+  const s=await snapshot(db);
+  if(path!=='state'||who.kind!=='session')delete s.timer;
+  if(path==='state')return json({...s,serverTime:Date.now()});
   const p=url.searchParams,rows=select(s.records,p);
   if(path==='summary')return json({revision:s.revision,...tally(rows)});
   if(path==='export'){

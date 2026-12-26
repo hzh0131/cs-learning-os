@@ -4,8 +4,8 @@ import {all,one,query,fail,sign,equal,digest} from './common.mjs';
 const metadata=['id','kind','title','version','created','updated','completed'];
 const ordinary=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['version','created','updated','completed'].includes(k)));
 export async function snapshot(db){
- const [rows,head]=await db.batch([query(db,'SELECT * FROM records ORDER BY kind,id'),query(db,'SELECT coalesce(max(revision),0) AS revision FROM journal')]);
- return {schema:1,revision:head.results[0].revision,records:rows.results.map(({value,...r})=>({...JSON.parse(value),...r}))};
+ const [rows,head,active]=await db.batch([query(db,'SELECT * FROM records ORDER BY kind,id'),query(db,'SELECT coalesce(max(revision),0) AS revision FROM journal'),query(db,'SELECT * FROM study_sessions WHERE ended IS NULL')]);
+ return {timer:active.results[0]??null,schema:1,revision:head.results[0].revision,records:rows.results.map(({value,...r})=>({...JSON.parse(value),...r}))};
 }
 const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/.test(id);
 function validate(r){
@@ -43,6 +43,9 @@ export async function preview(db,admin,who,state,b){
  ensureRevision(b.revision,state);
  const mode=b.mode||'edit';if(!['edit','import','restore','undo'].includes(mode))fail(422,'未知操作类型。');
  if(who.kind==='token'&&mode==='restore')fail(403,'全量恢复需要网页登录。');
+ const running=state.timer, now=Date.now();
+ let clock=null;
+ if(running && mode==='restore')fail(409,'恢复前请先暂停计时。');
  const original=new Map(state.records.map(r=>[r.id,r])), next=new Map(original);let ops=b.ops;
  if(mode==='restore'){
   if(b.backup?.schema!==1||b.backup?.partial!==false||!Array.isArray(b.backup.records)||b.backup.records.some(r=>!r||typeof r!=='object'||Array.isArray(r)))fail(422,'需要完整的版本 1 业务备份。');
@@ -50,8 +53,9 @@ export async function preview(db,admin,who,state,b){
   ops=[...state.records.filter(r=>!restored.has(r.id)).map(r=>({action:'delete',id:r.id})),...b.backup.records.map(r=>({action:'replace',record:ordinary(r)}))];
  }
  if(mode==='undo'){
-  const entry=await one(db,'SELECT diff FROM journal WHERE revision=?',Number(b.target)||-1);
+  const entry=await one(db,'SELECT diff,source FROM journal WHERE revision=?',Number(b.target)||-1);
   if(!entry)fail(404,'历史记录不存在或已过保留期。');
+  if(entry.source.endsWith(' · timer'))fail(409,'计时操作不能回放，请在任务详情中修正实际分钟。');
   const history=JSON.parse(entry.diff);
   const later=history.some(d=>!d.after)?await all(db,'SELECT diff FROM journal WHERE revision>? ORDER BY revision',b.target):[];
   const changedSince=new Set(later.flatMap(r=>JSON.parse(r.diff).map(d=>(d.after||d.before).id)));
@@ -69,22 +73,38 @@ export async function preview(db,admin,who,state,b){
   if(!validId(id)||seen.has(id)||rec&&rec.id!==undefined&&rec.id!==id)fail(422,'记录 ID 缺失、重复或不一致。');seen.add(id);
   let after=null;
   if(op.action==='delete'){
+   if(running?.task===id)fail(409,'删除前请先暂停计时。');
    if(!before)fail(404,'记录不存在。');if(who.kind!=='session')fail(403,'删除需由网页管理员确认。');next.delete(id);
   }else{
    if(!['create','update','replace'].includes(op.action)||op.action==='replace'&&!['restore','undo'].includes(mode))fail(422,'操作类型无效。');
    if(op.action==='create'&&before||op.action==='update'&&!before)fail(409,'记录已存在或已移除。');
    if(!rec||typeof rec!=='object'||Array.isArray(rec)||['version','created','updated','completed','__proto__','constructor','prototype'].some(k=>Object.hasOwn(rec,k)))fail(422,'记录字段无效。');
    after={...(op.action==='update'?ordinary(before):{status:'未开始'}),...rec,id};
+   if(op.timer==='start'){
+    if(mode!=='edit'||who.kind!=='session'||op.action!=='update'||before.kind!=='task'||
+       ['已完成','跳过','顺延','已归档'].includes(before.status)||after.status!=='进行中')
+      fail(422,'只能为未完成的任务启动计时。');
+    if(running||clock)fail(409,'已有任务正在计时，请先暂停。');
+    const last=await one(db,'SELECT carry FROM study_sessions WHERE task=? ORDER BY rowid DESC LIMIT 1',id);
+    clock={task:id,started:now,carry:last?.carry??0};
+   }
+   if(running?.task===id && after.status!=='进行中'){
+    if(mode==='undo')fail(409,'撤销前请先暂停计时。');
+    const elapsed=Math.max(0,now-running.started)+running.carry;
+    const credited=Math.floor(elapsed/60000);
+    clock={id:running.id,ended:Math.max(now,running.started),carry:elapsed%60000,credited};
+    after.actual=(after.actual??0)+credited;
+   }
    // A manual estimate applies after this entry. Later sessions consume it.
    if(mode==='edit' && before?.kind==='task' && before.remaining != null &&
-      rec.remaining===undefined && rec.actual!==undefined){
-    const delta=Math.max(0,(rec.actual??0)-(before.actual??0));
+      rec.remaining===undefined && after.actual!==undefined){
+    const delta=Math.max(0,(after.actual??0)-(before.actual??0));
     after.remaining=Math.max(0,before.remaining-delta);
    }
    for(const k of Object.keys(after))if(after[k]===null)delete after[k];
    if(before&&after.kind!==before.kind)fail(422,'记录类型不可变更。');validate(after);
    const clean=ordinary(after);
-   if(before&&Object.keys({...ordinary(before),...clean}).every(k=>JSON.stringify(before[k])===JSON.stringify(clean[k])))continue;
+   if(op.timer!=='start'&&before&&Object.keys({...ordinary(before),...clean}).every(k=>JSON.stringify(before[k])===JSON.stringify(clean[k])))continue;
    after={...clean,version:state.revision+2,created:before?.created||stamp,updated:stamp,...(after.status==='已完成'?{completed:before?.completed||stamp}:{})};
    next.set(id,after);
   }
@@ -114,7 +134,7 @@ export async function preview(db,admin,who,state,b){
   }
  }
  graph(next);if(!diff.length)fail(422,'方案没有产生变化。');
- const data={ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+10*60000,mode,diff};
+ const data={ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+(clock?30000:600000),mode,diff,...(clock?{clock}:{})};
  if(new TextEncoder().encode(JSON.stringify(data)).length>700000)fail(413,'变更预览超过 700 KB，请缩小修改范围。整库迁移请参考部署手册。');
  return {data,signature:await sign(admin.signing,data),counts:{create:diff.filter(x=>!x.before).length,update:diff.filter(x=>x.before&&x.after).length,move:diff.filter(x=>x.before&&x.after&&x.before.week!==x.after.week).length,delete:diff.filter(x=>!x.after).length}};
 }
@@ -129,7 +149,11 @@ export async function commit(db,admin,who,b,reauth,receipt=null){
  const writes=diff.filter(d=>d.after).map(({after})=>{const {id,kind,title,created,updated,version,...fields}=after;return [id,kind,title,JSON.stringify(fields),version,created,updated]});
  const deletes=diff.filter(d=>!d.after).map(d=>d.before.id);
  const stamp=new Date().toISOString();
- const commands=[query(db,'INSERT INTO journal VALUES(?,?,?,?,?,?)',revision+1,data.ticket,who.id,who.kind==='token'?'AI · '+who.label:'网页 · '+data.mode,stamp,JSON.stringify(diff))];
+ const commands=[query(db,'INSERT INTO journal VALUES(?,?,?,?,?,?)',revision+1,data.ticket,who.id,(who.kind==='token'?'AI · '+who.label:'网页 · '+data.mode)+(data.clock?' · timer':''),stamp,JSON.stringify(diff))];
+ // The journal revision guard and the partial unique index serialize competing starts.
+ const clock=data.clock;
+ if(clock?.task)commands.push(query(db,'INSERT INTO study_sessions(id,task,started,carry) VALUES(?,?,?,?)',data.ticket,clock.task,clock.started,clock.carry));
+ if(clock?.id)commands.push(query(db,'UPDATE study_sessions SET ended=?,carry=?,credited=? WHERE id=? AND ended IS NULL',clock.ended,clock.carry,clock.credited,clock.id));
  if(receipt)commands.push(receipt);
  if(writes.length)commands.push(query(db,`INSERT INTO records SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6 FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET title=excluded.title,value=excluded.value,version=excluded.version,updated=excluded.updated`,JSON.stringify(writes)));
  if(deletes.length)commands.push(query(db,'DELETE FROM records WHERE id IN (SELECT value FROM json_each(?))',JSON.stringify(deletes)));

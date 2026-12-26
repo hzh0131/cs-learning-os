@@ -409,3 +409,44 @@ body {
 @media(max-width:600px){
   #weekly-budget .busy-row {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Time budget and focus session */
+.studio .today-clock,.focus-bar {
+  display:flex;align-items:center;gap:1.1rem;margin:1rem 0;
+  padding:1rem 1.35rem;background:var(--surface);border:1px solid var(--edge2);border-radius:var(--radius-panel)
+}
+#today-strip,.focus-bar strong {flex:1;min-width:0}
+.focus-bar strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.focus-bar time {font-size:1.3rem;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.pulse-dot,.strip-key i {display:inline-block;width:9px;height:9px;border-radius:50%}
+.pulse-dot {background:#53c69e;box-shadow:0 0 0 5px #53c69e26}
+.strip-title,.strip-scale,.strip-key {display:flex;justify-content:space-between;align-items:center;gap:.4rem;flex-wrap:wrap}
+.strip-title {font-size:.92rem}
+.strip-title small,.strip-scale,.strip-key {font-size:.77rem;opacity:.86;font-variant-numeric:tabular-nums}
+.strip-key {justify-content:flex-start;gap:.4rem 1.35rem;margin-top:.45rem}
+.strip-key i {margin-right:.4rem}
+.day-strip svg {display:block;width:100%;height:1.2rem;border-radius:6px;margin:.65rem 0 .25rem;overflow:hidden}
+.band-sleep {--band:#73839f}
+.band-free {--band:#48b997}
+.band-course {--band:#a18be1}
+.band-busy {--band:#edaa62}
+.day-strip rect[class],.strip-key i {fill:var(--band);background-color:var(--band)}
+.capacity button.pressure {background:transparent;color:inherit;width:100%;padding:0;border:0;text-align:left}
+.capacity button.pressure:hover em {text-decoration:underline}
+.tile-info {font-size:.78rem;font-weight:600;line-height:1.25;opacity:.85}
+.dense .tile-info {display:none}
+@container (max-height:205px) or (max-width:200px){.tile-info{display:none}}
+.budget-preview {padding:.9rem;margin-bottom:1rem;background:#7896b514;border-radius:14px}
+#weekly-budget .busy-row {grid-template-columns:1.2fr 1fr 1fr 1fr auto}
+#weekly-budget details {margin:1rem 0}
+#weekly-budget summary {cursor:pointer}
+.copy-days {display:flex;flex-wrap:wrap;gap:.8rem;margin-bottom:1rem}
+#weekly-budget .copy-days input {width:auto;min-height:auto;margin-right:.3rem}
+@media(max-width:760px){
+  .studio .today-clock,.focus-bar {flex-wrap:wrap;padding:.85rem;gap:.65rem}
+  #today-strip {flex-basis:100%}
+  .focus-bar strong {flex-basis:calc(100% - 2rem)}
+  .focus-bar time {margin-right:auto;font-size:1.05rem}
+  #weekly-budget .busy-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .strip-key {gap:.35rem .75rem}
+}

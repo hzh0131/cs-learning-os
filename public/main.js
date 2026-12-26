@@ -1,3 +1,5 @@
+import {timerBar,tick,sessions,active,liveTask} from './timer.js';
+import {pressureDetail} from './agenda.js';
 import {openBudget} from './week-editor.js';
 import {workLeft} from './budget.js';
 import {updateCapacity} from './agenda.js';
@@ -10,6 +12,7 @@ import {businessPage} from './pages.js';
 import {bridgePage,settingsPage,managePage,adminAction,adminSubmit,saveOps,displayPreview} from './admin.js';
 const drafts=new Map();
 const draftKey=(id='quick-add')=>s.week+'/'+s.focusDay+'/'+id;
+setInterval(()=>tick(app),1000);
 setInterval(()=>updateCapacity(app),15000);
 const app=$('#app');let authenticated=false,setupKey=new URLSearchParams(location.hash.slice(1)).get('setup')||'';
 if(setupKey)history.replaceState(null,'',location.pathname);
@@ -17,7 +20,7 @@ $('.skiplink').addEventListener('click',e=>{const main=$('#main');if(main){e.pre
 const brand='<div class="brand"><span class="brandmark">'+icon('stack')+'</span><div class="brandname">栈间<small>CS Learning OS</small></div></div>';
 const navIcon=k=>k==='bridge'?'manage':k==='classes'?'assets':k==='stats'?'abilities':k;
 function lock(){
- drafts.clear();authenticated=false;s.records=[];s.history=[];s.budget=null;s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
+ drafts.clear();authenticated=false;s.records=[];s.timer=null;s.history=[];s.budget=null;s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
  const setup=!s.initialized;
  app.innerHTML='<main class="loginwrap" id="main"><section class="loginart">'+brand+'<div><div class="eyebrow">STACK SPACE</div><h1>这一周，<br>从今天开始。</h1><p>安排每日任务，记录学习进度。</p></div>'+'</section><section class="logincard"><div class="eyebrow">PERSONAL WORKSPACE</div><h2>'+(setup?'建立你的工作台':'欢迎回来')+'</h2><p class="muted">'+(setup?'设置一个只有你知道的管理员密码，开始记录学习进度。':'输入管理员密码，继续上次的学习。')+'</p><form id="authform">'+(setup&&!setupKey?'<label class="field">初始化密钥<input name="key" type="password" required autocomplete="off"></label>':'')+'<label class="field">管理员密码<input type="password" name="pass" autocomplete="'+(setup?'new-password':'current-password')+'" '+(setup?'minlength="12" maxlength="300" placeholder="至少 12 个字符"':'')+' required></label>'+(setup?'<label class="field">再次输入密码<input type="password" name="repeat" required autocomplete="new-password"></label>':'')+'<p class="auth-error notice-error" role="alert"></p><button class="primary">'+(setup?'创建并进入':'进入工作台')+'</button></form><p class="muted">'+(setup?'本地双击启动脚本会自动填入初始化密钥。':'此浏览器最多保持登录 90 天，可在设置中随时撤销。')+'</p></section></main>';
 }
@@ -32,7 +35,7 @@ async function show(){
  if(s.section==='bridge')s.bridge=await api('bridge');
  const offsets=new Map([...app.querySelectorAll('.entries')].map(e=>[e.dataset.scope,e.scrollTop]));
  const body=s.section==='bridge'?bridgePage():s.section==='manage'?managePage():s.section==='settings'?settingsPage():businessPage();
- app.innerHTML='<div class="shell studio"><aside class="sidebar" aria-label="侧栏">'+brand+'<nav>'+nav()+'</nav></aside><button class="scrim" data-a="menu" aria-label="关闭导航"></button><main class="main" id="main"><header class="topbar"><div class="lnav"><button class="mobilemenu iconbtn" data-a="menu" aria-label="展开导航">'+icon('menu')+'</button>'+(['home','outside','classes'].includes(s.section)?weekHeader():'<div class="breadcrumbs">我的工作台　/　'+pageInfo[s.section][0]+'</div>')+'</div><div class="toolbar">'+action('search',icon('search')+'<span class="sr">搜索</span> <span>搜索</span><kbd>Ctrl K</kbd>','','button')+action('new',icon('plus')+'<span class="sr">新建任务</span> 新建任务','task','primary')+'</div></header>'+body+'</main></div>';
+ app.innerHTML='<div class="shell studio"><aside class="sidebar" aria-label="侧栏">'+brand+'<nav>'+nav()+'</nav></aside><button class="scrim" data-a="menu" aria-label="关闭导航"></button><main class="main" id="main"><header class="topbar"><div class="lnav"><button class="mobilemenu iconbtn" data-a="menu" aria-label="展开导航">'+icon('menu')+'</button>'+(['home','outside','classes'].includes(s.section)?weekHeader():'<div class="breadcrumbs">我的工作台　/　'+pageInfo[s.section][0]+'</div>')+'</div><div class="toolbar">'+action('search',icon('search')+'<span class="sr">搜索</span> <span>搜索</span><kbd>Ctrl K</kbd>','','button')+action('new',icon('plus')+'<span class="sr">新建任务</span> 新建任务','task','primary')+'</div></header>'+timerBar()+body+'</main></div>';
  bindMap(app);
  updateCapacity(app);
  for(const f of app.querySelectorAll('.quick-add')){
@@ -68,6 +71,9 @@ function policyError(e){
  else notify(e.message);
 }
 async function onAction(a,id,el){
+ if(a==='pressure')return dialog('时间压力明细',pressureDetail());
+ if(a==='sessions')return sessions(id);
+ if(a==='pause-clock')return saveOps([{action:'update',id,record:{status:'暂停'}}],show);
  if(a==='budget')return openBudget(show);
  if(a==='close'){close();return}
  if(a==='nav'){if($('#dialog').open)close();await navigate(id);return}
@@ -91,20 +97,26 @@ async function onAction(a,id,el){
  if(a==='log-task'){
   const r=byId(id);
   s.edit={record:r,revision:s.revision};
-  dialog(r.title,'<form id="tasklog"><div class="formgrid">'+
+  const projected=liveTask(r);
+  dialog(r.title,(active(r)?'<p class="muted">计时中，暂停或完成后自动入账。额外补录请先暂停。</p>':'')+'<form id="tasklog"><div class="formgrid">'+
    '<label class="field">状态<select name="status">'+options(states.filter(x=>x!=='已归档'),r.status)+'</select></label>'+
    '<label class="field">优先级<select name="priority">'+options([['','未指定'],'高','中','低'],r.priority||'')+'</select></label>'+
    '<label class="field">预计总分钟<input type="number" min="0" max="10000000" name="expected" value="'+(r.expected??'')+'"></label>'+
    '<label class="field">本次增加分钟（已记 '+(r.actual||0)+'）<input autofocus type="number" name="extra" min="0" max="10000000" placeholder="0"></label>'+
-   '<label class="field wide">剩余分钟 · 顺延时作为次日预计用时<input type="number" name="remaining" min="1" max="10000000" value="'+(r.remaining||'')+'" placeholder="'+(workLeft(r)??'请重新估时')+'"></label>'+
+   '<label class="field wide">剩余分钟 · 顺延时作为次日预计用时<input type="number" name="remaining" min="1" max="10000000" value="'+(projected.remaining||'')+'" placeholder="'+(workLeft(projected)??'请重新估时')+'"></label>'+
    '<small class="wide muted">留空按预计减已记自动估算。手动填写本次记录后的剩余时间。</small>'+
    '<label class="field wide">追加备注<textarea name="note" rows="2" placeholder="这次做到哪里了？"></textarea></label></div>'+
    '<div class="actions"><button type="submit" class="primary">保存</button><button type="submit" name="finish" value="yes">保存并完成</button>'+
-   action('view','详情',id,'ghost')+'</div></form>');
+   action('sessions','计时记录',id,'ghost')+action('view','详情',id,'ghost')+'</div></form>');
   const log=$('#tasklog'), left=log.elements.remaining;
+  if(active(r)){
+   log.elements.extra.disabled=true;
+   left.disabled=true;
+  }
   log.addEventListener('input',event=>{
    if(event.target===left)left.dataset.edited='1';
    const extra=Number(log.elements.extra.value);
+   if(active(r))return;
    if(!left.dataset.edited && r.remaining!=null){
     left.value=Math.max(0,r.remaining-extra)||'';
     left.placeholder='请重新估时';
@@ -114,7 +126,10 @@ async function onAction(a,id,el){
   });
   return
  }
- if(a==='begin'){await saveOps([{action:'update',id,record:{status:'进行中'}}],show);return}
+ if(a==='begin'){
+  if(s.timer)return notify('请先暂停当前计时任务');
+  return saveOps([{action:'update',id,timer:'start',record:{status:'进行中'}}],show);
+ }
  if(a==='toggle-task'){
   const status=byId(id).status==='已完成'?'进行中':'已完成';
   await saveOps([{action:'update',id,record:{status}}],show);return

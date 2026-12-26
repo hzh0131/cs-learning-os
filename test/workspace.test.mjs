@@ -106,3 +106,25 @@ test('weekly budget is private, validated and versioned independently', async t=
  await api('budget',undefined,{Authorization:'Bearer '+data.token},403);
  assert.equal((await api('state',undefined,auth)).data.revision,0);
 });
+
+test('session API survives reload and shares one timer between admin devices', async t=>{
+ const {db,api,setup,login,proof}=rig();t.after(()=>db.close());
+ await setup();
+ const a=await login(),b=await login();
+ addFixtures(db);
+ const update=async(auth,revision,op)=>{
+  const {data:preview}=await api('preview',{revision,ops:[{id:'fixture-task',action:'update',...op}]},auth);
+  await api('commit',{preview},auth);
+ };
+ await update(a,0,{timer:'start',record:{status:'进行中'}});
+ assert.equal((await api('state',undefined,b)).data.timer.task,'fixture-task');
+ await update(b,1,{record:{status:'暂停'}});
+ const url='sessions?task=fixture-task';
+ const {entries}=(await api(url,undefined,a)).data;
+ assert.equal(entries.length,1);
+ assert.ok(entries[0].ended>=entries[0].started);
+ assert.equal((await api('state',undefined,a)).data.timer,null);
+ assert.equal((await api('export',undefined,a)).data.timer,undefined);
+ const {data}=await api('security/token',{proof,label:'Reader',scope:'read',days:30},a,201);
+ await api(url,undefined,{Authorization:'Bearer '+data.token},403);
+});

@@ -13,7 +13,7 @@ export async function proof(password,saltValue){
 }
 export async function refresh(){
  const [snapshot,budget,history]=await Promise.all([api('state'),api('budget'),api('history')]);
- Object.assign(state,snapshot,{budget,history:history.entries});
+ Object.assign(state,snapshot,{clockOffset:snapshot.serverTime-Date.now(),budget,history:history.entries});
 }
 export const byId=id=>state.records.find(r=>r.id===id);
 export const of=k=>state.records.filter(r=>r.kind===k).sort((a,b)=>(a.order??9999)-(b.order??9999)||a.title.localeCompare(b.title,'zh-CN',{numeric:true}));

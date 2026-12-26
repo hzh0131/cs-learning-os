@@ -1,3 +1,6 @@
+import {timeline} from './timeline.js';
+import {beijing,dayPlan} from './budget.js';
+import {timerButton,active,metrics,liveTask} from './timer.js';
 import {available,workLeft,pressure} from './budget.js';
 import {day, monday, shift, taskStates as states, counted, plannedTask, tally} from './model.js';
 import {state as s, of, byId, inWeek} from './client.js';
@@ -102,12 +105,12 @@ function column(d,items,max,i){
 
 function taskLine(t,i) {
   const range=t.start&&t.due&&t.start!==t.due?short(t.start)+'–'+short(t.due):short(t.start||t.due||'')||'待安排';
-  const meta=[t.track==='课内'&&'课内',range,t.expected?t.expected+' 分':'未估时',workLeft(t)&&counted(t)&&!done(t)?'剩余 '+workLeft(t)+' 分':'',t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
+  const meta=[t.track==='课内'&&'课内',range,t.expected?t.expected+' 分':'未估时',!active(t)&&workLeft(t)&&counted(t)&&!done(t)?'剩余 '+workLeft(t)+' 分':'',!active(t)&&t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
   return '<div data-pair="'+i+'" class="entry '+hue(t)+(done(t)?' finished':'')+'">'+
     '<div class="entrytop">'+action('toggle-task','<span class="sr">'+(done(t)?'重新打开':'完成')+esc(t.title)+'</span><i></i>',t.id,'tick')+
-    action('view','<strong><em>'+number(i)+'</em>'+esc(t.title)+'</strong><small>'+esc(meta.join(' · '))+'</small>',t.id,'taskname')+'</div>'+
+    action('view','<strong><em>'+number(i)+'</em>'+esc(t.title)+'</strong><small>'+esc(meta.join(' · '))+(active(t)?' · <span data-live-task="'+esc(t.id)+'">'+metrics(t)+'</span>':'')+'</small>',t.id,'taskname')+'</div>'+
     '<div class="entrytools">'+statusControl(t)+action('log-task','记录',t.id,'logbutton')+
-    (counted(t)&&!done(t)?action(t.status==='进行中'?'toggle-task':'begin',t.status==='进行中'?'完成':t.status==='未开始'?'开始':'继续',t.id,'begin'):'')+'</div>'+
+    (counted(t)&&!done(t)?timerButton(t,'begin'):'')+'</div>'+
     slotPicker(t)+'</div>';
 }
 
@@ -116,8 +119,8 @@ function block({t,i,w}){
   return '<div class="tile '+hue(t)+'" data-pair="'+i+'" data-weight="'+w+'">'+
     '<button class="face" data-a="log-task" data-id="'+esc(t.id)+'" title="'+esc(label)+'" aria-label="'+esc('记录 '+label)+'">'+
     '<span class="tagline"><b>'+number(i)+'</b> <span>'+t.status+'</span></span>'+
-    '<strong>'+esc(t.title)+'</strong><span class="duration">'+fmt(w)+'<small> 分</small></span></button>'+
-    (counted(t)&&!done(t)?action(t.status==='进行中'?'toggle-task':'begin',t.status==='进行中'?'✓ 完成':'▷ 开始',t.id,'tileaction'):'')+'</div>';
+    '<strong>'+esc(t.title)+'</strong><small class="tile-info" data-live-task="'+esc(t.id)+'">'+metrics(t)+'</small><span class="duration">'+fmt(w)+'<small> 分</small></span></button>'+
+    (counted(t)&&!done(t)?timerButton(t,'tileaction'):'')+'</div>';
 }
 
 function workMap(items,weight,heading,course){
@@ -159,7 +162,10 @@ const duration=n=>n<60?fmt(n)+' 分':Math.floor(n/60)+' 小时'+(n%60?' '+fmt(n%
 export function updateCapacity(root){
   const bar=root.querySelector('.capacity');
   if(!bar)return;
-  const progress=capacity(s.records,new Date(),s.budget?.days);
+  const now=new Date();
+  const progress=capacity(s.records.map(liveTask),now,s.budget?.days);
+  const strip=root.querySelector('#today-strip');
+  if(strip)strip.innerHTML=timeline(s.budget?.days,beijing(now).index,true,now);
   const {completed,planned,skips,all,remaining,needed,ratio,color,unknown,coursework,outside}=progress;
   const pct=Math.round(ratio*100);
   bar.style.setProperty('--pressure','rgb('+color.join(' ')+')');
@@ -208,9 +214,9 @@ export function home(){
   const chip=(v,label)=>'<button data-a="pick-day" data-id="'+v+'" aria-pressed="'+(s.focusDay===v)+'">'+label+'</button>';
   return (only?'':'<section class="capacity" aria-label="今日概览"><div class="dayinfo"><div class="daytitle"><h2>今日概览</h2><small class="overview-count"></small></div>'+
     '<div class="meter completion"><em>计划完成</em><b></b><div class="stack-slot"></div><span></span></div>'+
-    '<div class="meter pressure"><em>时间占用</em><b></b><progress max="1" aria-label="今日未完成计划占剩余时间"></progress><span></span></div>'+
+    '<button type="button" data-a="pressure" class="meter pressure" title="查看时间压力计算依据"><em>时间占用</em><b></b><progress max="1" aria-label="今日未完成计划占剩余时间"></progress><span></span></button>'+
     '<div class="daydetail">剩余工作量 / 可用时间<small class="balance"></small></div></div>'+
-    '<div class="daylinks">'+['os','course'].map(id=>action('jump-today','<em></em><strong></strong>'+icon('right'),id,'daylink')).join('')+'</div></section>')+
+    '<div class="daylinks">'+['os','course'].map(id=>action('jump-today','<em></em><strong></strong>'+icon('right'),id,'daylink')).join('')+'</div></section><section class="today-clock"><div id="today-strip"></div>'+action('budget','调整作息','','button')+'</section>')+
     '<section class="timeline"><div class="weekstat"><div>整周完成 <b>'+count(tasks)+' / '+planCount(tasks)+' 项</b></div>'+
     segments(weekProgress)+
     '<small>实际记录 '+minutes+' 分钟</small><div class="switches">'+chip('all','整周')+chip('pending','待安排 '+pending.filter(t=>counted(t)&&!done(t)).length)+'</div></div>'+
@@ -220,4 +226,15 @@ export function home(){
       panel(os,idx,false)+panel(classes,idx,true))+
     (only?action('nav','返回概览 '+icon('right'),'home','plain'):'<footer class="goalrow">'+(goal?action('view','周目标　'+esc(goal.title),goal.id,'plain'):action('new','＋ 设置周目标','week','plain'))+
     action('nav','工程项目 '+icon('right'),'projects','plain')+'</footer>');
+}
+
+export function pressureDetail(){
+  const now=new Date(),{index,minute}=beijing(now),days=s.budget?.days;
+  const p=capacity(s.records.map(liveTask),now,days);
+  const {totals,reserve}=dayPlan(days,index,minute);
+  return timeline(days,index,true,now)+
+    '<p>距午夜 '+(1440-minute)+' 分，扣除睡眠 '+totals.sleep+' 分、课程 '+totals.course+' 分、其他占用 '+totals.busy+' 分、机动 '+reserve+' 分。</p>'+
+    '<p>课外 '+fmt(p.outside)+' 分 ＋ 课内 '+fmt(p.coursework)+' 分</p><strong>'+
+    (p.remaining?fmt(p.needed)+' ÷ '+p.remaining+' ≈ '+Math.round(100*p.ratio)+'%':'今日已无可用时间')+'</strong>'+
+    '<p class="muted">暂停任务仍计入。跨日任务按剩余天数均摊，'+p.unknown+' 项待估时未计入。</p>';
 }
