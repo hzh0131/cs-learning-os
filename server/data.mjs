@@ -45,6 +45,7 @@ export async function preview(db,admin,who,state,b){
  if(who.kind==='token'&&mode==='restore')fail(403,'全量恢复需要网页登录。');
  const running=state.timer, now=Date.now();
  let clock=null;
+ const resetCarry=[];
  if(running && mode==='restore')fail(409,'恢复前请先暂停计时。');
  const original=new Map(state.records.map(r=>[r.id,r])), next=new Map(original);let ops=b.ops;
  if(mode==='restore'){
@@ -80,6 +81,12 @@ export async function preview(db,admin,who,state,b){
    if(op.action==='create'&&before||op.action==='update'&&!before)fail(409,'记录已存在或已移除。');
    if(!rec||typeof rec!=='object'||Array.isArray(rec)||['version','created','updated','completed','__proto__','constructor','prototype'].some(k=>Object.hasOwn(rec,k)))fail(422,'记录字段无效。');
    after={...(op.action==='update'?ordinary(before):{status:'未开始'}),...rec,id};
+   const correcting=op.timer==='correct';
+   if(correcting && (mode!=='edit'||op.action!=='update'||before?.kind!=='task'||
+       before.status!=='暂停'||!Number.isInteger(rec.actual)||who.kind!=='session'))
+     fail(422,'请暂停后填写累计分钟。');
+   if(before?.kind==='task' && running?.task!==id && (correcting ||
+      (before.actual??0)!==(after.actual??0)))resetCarry.push(id);
    if(op.timer==='start'){
     if(mode!=='edit'||who.kind!=='session'||op.action!=='update'||before.kind!=='task'||
        ['已完成','跳过','顺延','已归档'].includes(before.status)||after.status!=='进行中')
@@ -98,13 +105,13 @@ export async function preview(db,admin,who,state,b){
    // A manual estimate applies after this entry. Later sessions consume it.
    if(mode==='edit' && before?.kind==='task' && before.remaining != null &&
       rec.remaining===undefined && after.actual!==undefined){
-    const delta=Math.max(0,(after.actual??0)-(before.actual??0));
-    after.remaining=Math.max(0,before.remaining-delta);
+    const delta=(after.actual??0)-(before.actual??0);
+    after.remaining=Math.min(1e7,Math.max(0,before.remaining-delta));
    }
    for(const k of Object.keys(after))if(after[k]===null)delete after[k];
    if(before&&after.kind!==before.kind)fail(422,'记录类型不可变更。');validate(after);
    const clean=ordinary(after);
-   if(op.timer!=='start'&&before&&Object.keys({...ordinary(before),...clean}).every(k=>JSON.stringify(before[k])===JSON.stringify(clean[k])))continue;
+   if(!correcting&&op.timer!=='start'&&before&&Object.keys({...ordinary(before),...clean}).every(k=>JSON.stringify(before[k])===JSON.stringify(clean[k])))continue;
    after={...clean,version:state.revision+2,created:before?.created||stamp,updated:stamp,...(after.status==='已完成'?{completed:before?.completed||stamp}:{})};
    next.set(id,after);
   }
@@ -134,7 +141,7 @@ export async function preview(db,admin,who,state,b){
   }
  }
  graph(next);if(!diff.length)fail(422,'方案没有产生变化。');
- const data={ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+(clock?30000:600000),mode,diff,...(clock?{clock}:{})};
+ const data={ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+(clock?30000:600000),mode,diff,...(resetCarry.length?{resetCarry}:{}),...(clock?{clock}:{})};
  if(new TextEncoder().encode(JSON.stringify(data)).length>700000)fail(413,'变更预览超过 700 KB，请缩小修改范围。整库迁移请参考部署手册。');
  return {data,signature:await sign(admin.signing,data),counts:{create:diff.filter(x=>!x.before).length,update:diff.filter(x=>x.before&&x.after).length,move:diff.filter(x=>x.before&&x.after&&x.before.week!==x.after.week).length,delete:diff.filter(x=>!x.after).length}};
 }
@@ -154,6 +161,10 @@ export async function commit(db,admin,who,b,reauth,receipt=null){
  const clock=data.clock;
  if(clock?.task)commands.push(query(db,'INSERT INTO study_sessions(id,task,started,carry) VALUES(?,?,?,?)',data.ticket,clock.task,clock.started,clock.carry));
  if(clock?.id)commands.push(query(db,'UPDATE study_sessions SET ended=?,carry=?,credited=? WHERE id=? AND ended IS NULL',clock.ended,clock.carry,clock.credited,clock.id));
+ // Reset only the carry used on resume, retaining recorded intervals and credits.
+ if(data.resetCarry?.length)commands.push(query(db,`UPDATE study_sessions SET carry=0 WHERE rowid IN (
+   SELECT max(rowid) FROM study_sessions WHERE task IN (SELECT value FROM json_each(?))
+   AND ended IS NOT NULL GROUP BY task)`,JSON.stringify(data.resetCarry)));
  if(receipt)commands.push(receipt);
  if(writes.length)commands.push(query(db,`INSERT INTO records SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6 FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET title=excluded.title,value=excluded.value,version=excluded.version,updated=excluded.updated`,JSON.stringify(writes)));
  if(deletes.length)commands.push(query(db,'DELETE FROM records WHERE id IN (SELECT value FROM json_each(?))',JSON.stringify(deletes)));

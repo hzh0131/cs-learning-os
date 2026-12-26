@@ -44,7 +44,7 @@ export function openBudget(show) {
       ['工作日','周末','全周'].map((v,k)=>'<button type="button" data-group="'+k+'">'+v+'</button>').join('')+'</div>'+
       '<div class="copy-days">'+names.map((n,k)=>k===i?'':'<label><input type="checkbox" value="'+k+'">'+n+'</label>').join('')+
       '</div><button type="button" data-copy>覆盖选中日期</button></details>'+
-      '<p role="status"></p><div class="actions"><button class="primary">保存整周</button><button type="button" data-a="close">取消</button></div></form>');
+      '<p role="status"></p><div class="actions"><button class="primary">保存作息设置</button><button type="button" data-a="close">取消</button></div><small class="muted">当前设置每周重复生效，未修改的日期保持原样。</small></form>');
     const form=modal.querySelector('form'), message=form.querySelector('[role=status]');
     function preview(){
       const draft=week.slice();
@@ -83,7 +83,7 @@ export function openBudget(show) {
       if(b.hasAttribute('data-copy')&&capture()){
         const selected=targets.filter(t=>t.checked).map(t=>Number(t.value));
         for(const k of selected)week[k]=structuredClone(week[i]);
-        message.textContent=selected.length?'已复制到 '+selected.map(k=>names[k]).join('、')+'，保存整周后生效。':'请先选择目标日期';
+        message.textContent=selected.length?'已复制到 '+selected.map(k=>names[k]).join('、')+'，保存作息设置后生效。':'请先选择目标日期';
       }
       if(form.isConnected)preview();
     };

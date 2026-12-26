@@ -75,3 +75,29 @@ test('reloaded UI renders clock, pause buttons and live time without editing sto
  assert.equal(liveTask(state.records[0]).actual,12);
  assert.equal(state.records[0].actual,10);
 });
+
+for(const [title,minutes,display] of [
+ ['correct down',25,'00:25:01'],['zero',0,'00:00:01'],
+ ['same minute resets seconds',30,'00:30:01'],['no correction preserves seconds',null,'00:30:21']
+])test('resume with cumulative time: '+title,async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const old={...state};
+ t.after(()=>Object.assign(state,old));
+ const {db,act,start,stop}=await rig(t);
+ // The fixture has 10 minutes. Add a session of 20 minutes and 20 seconds.
+ await act(start('a'));
+ t.mock.timers.tick(1220000);
+ await act(stop('暂停'));
+ assert.equal((await snapshot(db)).records[0].actual,30);
+ if(minutes!==null)await act([{action:'update',id:'a',timer:'correct',record:{actual:minutes}}]);
+ t.mock.timers.tick(600000);
+ await act(start('a'));
+ t.mock.timers.tick(1000);
+ Object.assign(state,await snapshot(db),{clockOffset:0});
+ assert.ok(timerBar().includes(display),timerBar());
+ t.mock.timers.tick(59000);
+ await act(stop('暂停'));
+ const task=(await snapshot(db)).records[0];
+ assert.equal(task.actual,(minutes??30)+1);
+ assert.equal(task.remaining,90-task.actual);
+});

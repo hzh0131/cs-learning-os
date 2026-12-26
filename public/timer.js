@@ -23,16 +23,20 @@ function format(ms){
   const seconds=Math.floor(ms/1000);
   return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
+function cumulative(t){
+  return format((t.actual||0)*60000+s.timer.carry+elapsed());
+}
 export function timerBar(){
   const t=s.timer&&byId(s.timer.task);
   if(!t)return '';
-  return '<section class="focus-bar" aria-label="当前计时"><span class="pulse-dot"></span>'+
-    '<strong>'+esc(t.title)+'</strong><time data-elapsed>'+format(elapsed())+'</time>'+
+  return '<section class="focus-bar" aria-label="当前任务累计用时"><span class="pulse-dot"></span>'+
+    '<strong>'+esc(t.title)+'</strong><time data-elapsed>累计 '+cumulative(t)+'</time>'+
     action('pause-clock','暂停',t.id,'button')+action('done','完成',t.id,'primary')+'</section>';
 }
 export function tick(root){
-  if(!s.timer)return;
-  for(const node of root.querySelectorAll('[data-elapsed]'))node.textContent=format(elapsed());
+  const current=s.timer&&byId(s.timer.task);
+  if(!current)return;
+  for(const node of root.querySelectorAll('[data-elapsed]'))node.textContent='累计 '+cumulative(current);
   for(const node of root.querySelectorAll('[data-live-task]')){
     if(node.dataset.liveTask!==s.timer.task)continue;
     const t=byId(node.dataset.liveTask);
