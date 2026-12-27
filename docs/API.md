@@ -1,6 +1,6 @@
 # 管理 API v1
 
-所有路径在站点地址后接 `/api/v1/`。网页使用 HttpOnly Cookie，写请求校验同站 Origin。外部程序发 `Authorization: Bearer <令牌>`。从网站的「AI 管理」签发独立凭据。`read` 只可查询，`write` 可预览与提交允许的业务修改。凭据管理、删除和恢复走网页。
+所有路径在站点地址后接 `/api/v1/`。网页使用 HttpOnly Cookie，写请求校验同站 Origin。外部程序发 `Authorization: Bearer <令牌>`。V1.2.1 已移除网页签发入口，已有凭据可在系统设置撤销。`read` 只可查询，`write` 可预览与提交允许的业务修改。凭据管理、删除和恢复走网页。
 
 | 方法与路径 | 用途 |
 | --- | --- |

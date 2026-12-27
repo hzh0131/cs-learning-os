@@ -468,11 +468,47 @@ body {
 .focus-bar [data-long-session] {flex-basis:100%;color:var(--warning);font-weight:600}
 #timer-review {max-width:min(32rem,100%);overflow-wrap:anywhere}
 #timer-review b {font-variant-numeric:tabular-nums}
-#coach-log {max-height:43vh;overflow:auto}
-#coach-log article {padding:1rem 0;border-top:1px solid var(--edge2)}
-#coach-log p,#coach-summary {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
-#coach-summary {max-height:14rem;overflow:auto;font-size:.85rem}
-#coach-form fieldset {border:none;margin:0;padding:0;min-width:0;display:grid;gap:.9rem}
+
+/* Study coach */
+.coach-wrap {max-width:68rem;margin-inline:auto;min-width:0}
+.coach-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem}
+.coach-wrap > .coach-head {margin-bottom:1.6rem}
+.coach-wrap .pagehead,.coach-panel h2 {margin:0}
+.studio .coach-panel {padding:clamp(1rem,3vw,2.2rem);min-width:0}
+.coach-status,.coach-label {color:var(--accent);font-size:.9rem;font-weight:650}
+.coach-status::before {content:"";display:inline-block;background:var(--mint);width:.5rem;height:.5rem;border-radius:50%;margin-right:.5rem}
+.coach-info {margin:1rem 0 0;color:var(--muted);font-size:.88rem;line-height:1.8;overflow-wrap:anywhere}
+.coach-info p {margin-top:.65rem}
+.coach-panel summary {cursor:pointer}
+.coach-panel [role=alert] {color:var(--error);margin-top:1rem}
+#coach-log {position:relative;margin-top:1.5rem;max-height:56vh;overflow:auto;scrollbar-gutter:stable;border-top:1px solid var(--edge2)}
+.coach-turn {display:grid;gap:1.5rem;padding:1.6rem .7rem 1rem 0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.coach-question {justify-self:end;max-width:88%;padding:.85rem 1.15rem;white-space:pre-wrap;background:var(--tint);border-radius:1.1rem 1.1rem .25rem 1.1rem;line-height:1.7}
+.coach-question small {display:block;color:var(--muted);margin-bottom:.35rem}
+.coach-reply {max-width:46rem;min-width:0}
+.coach-reply .markdown {margin-top:.65rem;line-height:1.85}
+.coach-reply .markdown :is(p,li) {line-height:1.85}
+.coach-reply .markdown :is(h3,h4,h5,h6) {font-size:1.08rem;line-height:1.55;margin:1.45rem 0 .65rem}
+.coach-reply .markdown > :first-child {margin-top:0}
+.coach-reply .markdown :is(ul,ol) {padding-left:1.6rem}
+.coach-reply .markdown li+li {margin-top:.5rem}
+.coach-reply pre {overflow:auto;max-width:100%}
+#coach-form {border-top:1px solid var(--edge2);margin-top:1.5rem;padding-top:1.5rem}
+#coach-form fieldset {border:none;margin:0;padding:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1.3rem}
+#coach-form .field {margin:0;gap:.7rem}
+#coach-form textarea {line-height:1.75;padding:1rem;resize:vertical}
 #coach-form select {width:auto;max-width:100%}
-#coach-form input[type=checkbox] {width:auto;vertical-align:middle}
-#coach-form .actions {flex-wrap:wrap}
+#coach-form input[type=checkbox] {width:auto;vertical-align:middle;margin:0 .35rem 0 0}
+.coach-context {display:flex;gap:.85rem 1.6rem;flex-wrap:wrap;align-items:baseline;font-size:.92rem}
+.coach-context details {color:var(--muted);min-width:0}
+.coach-context details[open] {flex-basis:100%}
+#coach-summary {max-height:14rem;overflow:auto;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;margin-top:.8rem}
+.coach-send .actions {margin-left:auto}
+@media(max-width:42rem){
+ .coach-wrap .actions {gap:.6rem;flex-wrap:wrap}
+ .coach-wrap :is(.button,button) {font-size:.85rem;white-space:normal}
+ .coach-send .actions {margin:0;width:100%}
+ #coach-form select {width:100%}
+ .coach-send button.primary {flex:1}
+ .coach-question {max-width:96%}
+}

@@ -1,6 +1,6 @@
 import {api,state as s,tasksInWeek} from './client.js';
 import {day,monday,plannedTask} from './model.js';
-import {esc,title,section,action,notify} from './ui.js';
+import {esc,title,markdown,action,notify} from './ui.js';
 
 const usage='<a class="button" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">管理用量 ↗</a>';
 const fresh=()=>({turns:[],draft:'',share:false});
@@ -22,27 +22,39 @@ function summary(){
  tasks.slice(0,40).map(({title,status,priority,expected,actual,remaining,due,deadline})=>
  JSON.stringify({任务:title.slice(0,100),进度:status,优先级:priority,计划:expected,已用:actual,剩余:remaining,截止:deadline||due})).join('\n');
 }
+export function coachTurn(t){
+ return '<article class="coach-turn"><div class="coach-question">'+
+  (t.shared?'<small>已附本周摘要</small>':'')+esc(t.question)+'</div>'+
+  '<div class="coach-reply"><strong class="coach-label">AI 督导</strong>'+markdown(t.reply)+'</div></article>';
+}
 export function coachPage(){
  const {info={},turns,busy,error}=chat,models=info.models||[];
- const auth=info.connected?'使用 ChatGPT 订阅额度 · '+esc(info.email)+
-  ' '+action('coach-disconnect','断开连接'):info.local?
-  action('coach-start','使用 ChatGPT 登录','','primary')+' 登录后请允许使用订阅额度。':
-  '云端版请复制问题后在 ChatGPT 中粘贴。直接对话请在电脑上启动本机版。';
- return title('Study coach','AI 督导','一起复盘学习进度、拆解难点和安排下一步。督导只给建议，不会修改任务。')+
- section('ChatGPT','<div class="actions">'+auth+' '+usage+'</div>'+
- '<p class="muted">没有 API Key 计费通道。若只想用套餐内额度，请在 ChatGPT 的用量设置中关闭额外积分使用权限。</p>'+
- '<div id="coach-log" role="log">'+turns.map(t=>'<article><strong>你'+(t.shared?' · 含本周摘要':'')+'</strong><p>'+esc(t.question)+'</p><strong>督导</strong><p>'+esc(t.reply)+'</p></article>').join('')+'</div>'+
- (error?'<p role="alert">'+esc(error)+'</p>':'')+
- (info.connected&&!models.length?'<p>没有可用模型，请检查订阅权限。</p>':'')+
- '<form id="coach-form"><fieldset '+(busy?'disabled':'')+'>'+
- '<div class="actions">'+['复盘本周进度，找出最需要调整的一项。','我只有 45 分钟，先做什么？'].map(q=>action('coach-example',q,q)).join('')+'</div>'+
- '<label class="field">你的问题<textarea required maxlength="3000" name="question" rows="3" placeholder="今天卡在哪一步？">'+esc(chat.draft)+'</textarea></label>'+
- '<label><input type="checkbox" name="share" '+(chat.share?'checked':'')+'> 附上本周任务摘要</label>'+
- '<details><summary>预览本周摘要</summary><p id="coach-summary">'+esc(summary())+'</p></details>'+
- '<p class="muted">直接发送会带上最近三轮问答，可能包含此前分享的信息。刷新或退出后清空。复制仅包含当前问题及勾选的摘要。</p>'+
- '<div class="actions">'+(models.length?'<select name="model" aria-label="模型">'+models.map(m=>'<option value="'+esc(m.slug)+'" '+(m.slug===chat.model?'selected':'')+'>'+esc(m.display_name||m.slug)+'</option>').join('')+'</select><button class="primary">'+(busy?'正在思考…':'发送')+'</button>':'')+
- action('coach-copy','复制问题')+'<a class="button" href="https://chatgpt.com/" rel="noreferrer" target="_blank">打开 ChatGPT ↗</a></div></fieldset></form>',
- action('coach-clear','清空对话'));
+ const auth=info.connected?
+  '<span class="coach-status">使用 ChatGPT 订阅额度</span>'+usage+action('coach-disconnect','断开连接','','ghost'):
+  info.local?action('coach-start','使用 ChatGPT 登录','','primary')+usage:
+  '<span class="muted">云端版可复制问题到 ChatGPT，直接对话请启动本机版。</span>';
+ const examples=[['复盘本周','复盘本周进度，找出最需要调整的一项。'],['安排接下来的 45 分钟','我只有 45 分钟，先做什么？']];
+ const select=models.length?'<select name="model" aria-label="模型">'+models.map(m=>'<option value="'+esc(m.slug)+'" '+(m.slug===chat.model?'selected':'')+'>'+esc(m.display_name||m.slug)+'</option>').join('')+'</select>':'';
+ return '<div class="coach-wrap"><div class="coach-head">'+title('Study coach','AI 督导')+
+  '<div class="actions">'+action('export-data','学习数据导出')+action('backup-tools','业务备份与恢复')+'</div></div>'+
+  '<section class="card coach-panel"><header class="coach-head"><h2>ChatGPT</h2><div class="actions">'+auth+'</div></header>'+
+  '<details class="coach-info"><summary>连接与隐私说明</summary>'+
+  (info.email?'<p>当前账号 · '+esc(info.email)+'</p>':'')+
+  '<p>登录时请允许使用订阅额度。栈间不使用 API Key。若只使用套餐额度，请在「管理用量」中关闭额外积分权限。</p>'+
+  '<p>发送时会附上最近三轮问答，可能包含此前分享的信息。刷新或退出后清空对话。复制只包含当前问题及勾选的摘要。督导只给建议，不会修改任务。</p></details>'+
+  (turns.length?'<div id="coach-log" role="log" aria-label="与督导的对话" tabindex="0">'+turns.map(coachTurn).join('')+'</div>':'')+
+  (error?'<p role="alert">'+esc(error)+'</p>':'')+
+  (info.connected&&!models.length?'<p>没有可用模型，请检查订阅权限。</p>':'')+
+  '<form id="coach-form"><fieldset '+(busy?'disabled':'')+'>'+
+  '<div class="coach-head"><div class="actions">'+examples.map(([label,q])=>action('coach-example',label,q)).join('')+'</div>'+
+  (turns.length?action('coach-clear','清空对话','','ghost'):'')+'</div>'+
+  '<label class="field">你的问题<textarea required maxlength="3000" name="question" rows="4" placeholder="说说今天的进度，或一起拆解一个难点…">'+esc(chat.draft)+'</textarea></label>'+
+  '<div class="coach-context"><label><input type="checkbox" name="share" '+(chat.share?'checked':'')+'> 附上本周任务摘要</label>'+
+  '<details><summary>预览本周摘要</summary><p id="coach-summary">'+esc(summary())+'</p></details></div>'+
+  '<div class="coach-head coach-send">'+select+'<div class="actions">'+action('coach-copy','复制问题','','ghost')+
+  '<a class="button" href="https://chatgpt.com/" rel="noreferrer" target="_blank">打开 ChatGPT ↗</a>'+
+  (models.length?'<button type="submit" class="primary">'+(busy?'正在思考…':'发送')+'</button>':'')+
+  '</div></div></fieldset></form></section></div>';
 }
 export function promptFor(f){
  const q=f.elements.question.value.trim();
@@ -77,7 +89,7 @@ export async function askCoach(f,show){
    const form=document.querySelector('#coach-form');
    if(form){
     await show();
-    const log=document.querySelector('#coach-log');if(log)log.scrollTop=log.scrollHeight;
+    const log=document.querySelector('#coach-log');if(log)log.scrollTop=log.lastElementChild.offsetTop;
    }
   }
  }

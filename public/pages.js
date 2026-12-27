@@ -5,8 +5,6 @@ import {esc,action,options,pill,empty,title,row,rows,section,art,icon} from './u
 const go=(key,label)=>action('nav',esc(label),key,'ghost');
 const add=(k)=>action('new',icon('plus')+' 新建'+kinds[k],k,'primary');
 const metric=(t,n)=>'<div class="metric"><strong>'+esc(n)+'</strong><small>'+esc(t)+'</small></div>';
-const stamp=x=>new Date(x).toLocaleString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'});
-export function historyHTML(entries,undo=true){return entries.length?entries.map(e=>'<div class="historyline"><strong>'+esc(e.changes[0]?.title||'数据变更')+'</strong><p class="muted">'+esc(stamp(e.stamp)+' · '+e.source+' · '+e.changes.length+' 项')+'</p>'+ (undo?action('undo','预览撤销',e.revision,'ghost'):'')+'</div>').join(''):empty('完成第一次修改后，这里会记录时间、来源和变更内容。')}
 function selectFilter(key,label,entries){
  return '<label class="field">'+label+'<select data-filter="'+key+'"><option value="">全部</option>'+entries.map(([id,t])=>'<option value="'+esc(id)+'"'+(s.filters[key]===id?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>';
 }

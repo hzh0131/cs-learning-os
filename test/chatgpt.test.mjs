@@ -74,3 +74,28 @@ test('summary is opt-in, escaped and omits notes',()=>{
  f.elements.share.checked=true;assert.match(promptFor(f),/weekly-data/);
  state.records=[];
 });
+
+import {coachTurn} from '../public/coach.js';
+import {pageInfo} from '../public/client.js';
+import {adminAction} from '../public/admin.js';
+test('coach renders safe Markdown and keeps user text literal',()=>{
+ const html=coachTurn({question:'<img> **q**',reply:'### 复盘\n\n1. **完成**\n2. 复习\n\n<script>bad()</script>'});
+ assert.match(html,/&lt;img&gt; \*\*q\*\*/);
+ assert.match(html,/<h5>复盘<\/h5>/);
+ assert.match(html,/<ol><li><strong>完成<\/strong>/);
+ assert.doesNotMatch(html,/<script>/);
+});
+test('coach data dialogs work without ChatGPT authorization',async t=>{
+ assert.equal(pageInfo.manage,undefined);
+ const html=coachPage();
+ assert.match(html,/data-a="export-data"/);
+ assert.match(html,/data-a="backup-tools"/);
+ assert.doesNotMatch(html,/导入修改方案|访问令牌|操作历史/);
+ const dialog={open:true};
+ globalThis.document={querySelector:()=>dialog};t.after(()=>{delete globalThis.document});
+ await adminAction('export-data');
+ assert.match(dialog.innerHTML,/name="format"><option value="json">JSON/);
+ assert.match(dialog.innerHTML,/Markdown.*CSV/);
+ await adminAction('backup-tools');
+ assert.match(dialog.innerHTML,/下载完整备份.*预览恢复/);
+});
