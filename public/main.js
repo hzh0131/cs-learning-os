@@ -30,7 +30,7 @@ async function boot(){if(location.pathname==='/auth/callback')await finishLogin(
  if(conf.initialized){try{await refresh();authenticated=true;await navigate(location.hash.slice(1)||'home',false);return}catch(e){if(!/登录|令牌/.test(e.message))throw e}}
  lock();
 }
-function nav(){return [['学习空间',['home','outside','classes','plan','routes','projects','coach']],['长期积累',['goals','abilities','assets','stats']],['管理',['manage','bridge','settings']]].map(([label,keys])=>'<div class="navgroup"><div class="navlabel">'+label+'</div>'+keys.map(k=>'<button class="navitem '+(s.section===k?'active':'')+'" '+(s.section===k?'aria-current="page"':'')+' data-a="nav" data-id="'+k+'">'+icon(navIcon(k))+'<span>'+pageInfo[k][0]+'</span></button>').join('')+'</div>').join('')}
+function nav(){return [['学习空间',['home','outside','classes','plan','routes','projects']],['长期积累',['goals','abilities','assets','stats']],['管理',['coach','manage','bridge','settings']]].map(([label,keys])=>'<div class="navgroup"><div class="navlabel">'+label+'</div>'+keys.map(k=>'<button class="navitem '+(s.section===k?'active':'')+'" '+(s.section===k?'aria-current="page"':'')+' data-a="nav" data-id="'+k+'">'+icon(navIcon(k))+'<span>'+pageInfo[k][0]+'</span></button>').join('')+'</div>').join('')}
 async function show(){
  if(!authenticated)return;
  if(['settings','manage'].includes(s.section))s.security=await api('security');
