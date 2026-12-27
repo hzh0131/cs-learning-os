@@ -1,3 +1,4 @@
+import {reviewTimer} from './timer.js';
 import {clock} from './planner.js';
 import {state as s,api,proof,salt,refresh,of,byId} from './client.js';
 import {day,kinds,fields} from './model.js';
@@ -20,12 +21,28 @@ export function managePage(){return title('Agent access','AI 管理','导出学�
 function device(ua){return (/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'浏览器')+' · '+(/Android/.test(ua)?'Android 手机或平板':/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':/Windows/.test(ua)?'Windows 电脑':/Mac/.test(ua)?'Mac':/Linux/.test(ua)?'Linux':'系统未知')}
 export function settingsPage(){return title('Preferences','系统设置')+section('时间管理','<p class="muted">'+(s.budget?.days?'已启用每周作息，按北京时间扣除课程、固定占用和机动时间。':'尚未设置作息，当前计算至午夜。')+'</p>',action('budget','编辑每周作息','','button'))+'<div class="grid2">'+section('界面外观','<label class="field">主题<select id="theme">'+[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([v,t])=>'<option value="'+v+'"'+(v===document.documentElement.dataset.theme?' selected':'')+'>'+t+'</option>').join('')+'</select></label>')+
  section('管理员','<div class="actions">'+action('password','修改密码')+action('logout','退出当前浏览器','','ghost')+'</div>')+'</div>'+section('已登录的浏览器',(s.security?.credentials||[]).filter(r=>r.kind==='session').map(r=>'<div class="historyline"><strong>'+esc(device(r.label))+'</strong> '+(r.id===s.security.current?'（当前会话）':'')+'<p class="muted">'+esc('首次登录 '+time(r.created)+' · 最近活动 '+time(r.last_seen)+' · 有效至 '+time(r.expires))+'</p>'+ (r.id!==s.security.current?action('revoke','撤销此会话',r.id,'ghost'):'')+'</div>').join(''),action('revoke','撤销其他会话','others','ghost'))}
-export async function saveOps(ops,show,revision=s.revision,planner){const p=await api('preview',{revision,ops,planner});await api('commit',{preview:p});await afterSave(show)}
+async function reviewedPreview(body){
+ const preview=await api('preview',body);
+ const review=await reviewTimer(preview.data);
+ if(!review)return null;
+ if(review.skip||(review.actual==null&&preview.data.expires>Date.now()+(s.clockOffset||0)+1500))return preview;
+ // A second signed preview replaces the first. Only the final one is committed.
+ const ops=body.ops.map(op=>(op.id??op.record?.id)===review.id&&review.actual!=null
+    ? {...op,timer:'correct',record:{...op.record,actual:review.actual}}:op);
+ return api('preview',{...body,ops});
+}
+export async function saveOps(ops,show,revision=s.revision,planner){
+ const p=await reviewedPreview({revision,ops,planner});
+ if(!p)return false;
+ await api('commit',{preview:p});
+ await afterSave(show);
+ return true;
+}
 async function afterSave(show){close();s.selected.clear();await refresh();await show();notify('修改已保存')}
 const labels={id:'标识',kind:'类型',title:'名称',version:'版本',created:'创建时间',updated:'修改时间',completed:'完成时间'};
 function scalar(v){if(Array.isArray(v?.slots))return v.date+' '+v.slots.map(([a,b])=>clock(a)+'–'+clock(b)).join('、');if(Array.isArray(v))return v.map(x=>byId(x)?.title||x).join('、');return String(v??'（空）')}
 export async function displayPreview(b){
- const p=await api('preview',b);pending=p;
+ const p=b.mode&&b.mode!=='edit'?await api('preview',b):await reviewedPreview(b);if(!p)return;pending=p;
  const diff=p.data.diff.map(({before,after})=>{const r=after||before;
  const keys=[...new Set([...Object.keys(before||{}),...Object.keys(after||{})])].filter(k=>!['id','kind','version','created','updated','completed'].includes(k)&&JSON.stringify(before?.[k])!==JSON.stringify(after?.[k]));
  return '<details class="historyline" open><summary>'+esc((before?after?'修改':'删除':'新增')+' · '+r.title)+'</summary><dl class="metadata">'+keys.map(k=>'<dt>'+esc(fields[k]?.[0]||labels[k]||k)+'</dt><dd><del>'+esc(scalar(before?.[k]))+'</del><br><strong>'+esc(scalar(after?.[k]))+'</strong></dd>').join('')+'</dl></details>';

@@ -463,3 +463,8 @@ body {
 .plan-tools input {width:auto;max-width:9rem}
 .plan-tools [aria-pressed=true] {background:var(--tint);color:var(--accent)}
 @media(max-width:720px){.plan-buttons {flex-direction:row}.plan-row {align-items:flex-start}}
+
+.focus-bar:has([data-long-session]:not([hidden])) {flex-wrap:wrap}
+.focus-bar [data-long-session] {flex-basis:100%;color:var(--warning);font-weight:600}
+#timer-review {max-width:min(32rem,100%);overflow-wrap:anywhere}
+#timer-review b {font-variant-numeric:tabular-nums}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {preview,commit,snapshot} from '../server/data.mjs';
 import {connect} from '../server/sqlite.mjs';
 import {state} from '../public/client.js';
-import {liveTask,timerBar} from '../public/timer.js';
+import {liveTask,timerBar,longSession} from '../public/timer.js';
 import {home} from '../public/agenda.js';
 
 async function rig(t){
@@ -100,4 +100,71 @@ for(const [title,minutes,display] of [
  const task=(await snapshot(db)).records[0];
  assert.equal(task.actual,(minutes??30)+1);
  assert.equal(task.remaining,90-task.actual);
+});
+
+test('four-hour alert uses uninterrupted time, excluding prior minutes and carry',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const old={...state};
+ t.after(()=>Object.assign(state,old));
+ const {db,act,plan,start,stop}=await rig(t);
+ await act(start('a'));
+ t.mock.timers.tick(59000);
+ await act(stop('暂停'));
+ await act(start('a'));
+ Object.assign(state,await snapshot(db),{clockOffset:0});
+ t.mock.timers.tick(14400000-1);
+ assert.match(timerBar(),/data-long-session hidden/);
+ assert.equal(longSession((await plan(stop('暂停'))).data.clock.durationMs),false);
+ t.mock.timers.tick(1);
+ assert.doesNotMatch(timerBar(),/data-long-session hidden/);
+ const p=await plan(stop('已完成'));
+ assert.equal(longSession(p.data.clock.durationMs),true);
+ // Cancelled preview cannot write to either table.
+ assert.ok((await snapshot(db)).timer);
+ assert.equal((await snapshot(db)).records[0].actual,10);
+});
+
+test('overnight correction on completion replaces the total once, preserving the interval',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-07T15:30Z')});
+ const {db,act,plan,save,start}=await rig(t);
+ await act(start('a'));
+ const duration=829*60000+35000;
+ t.mock.timers.tick(duration);
+ const p=await plan([{id:'a',action:'update',timer:'correct',record:{status:'已完成',actual:75}}]);
+ await save(p);
+ assert.equal((await save(p)).replayed,true);
+ const s=await snapshot(db);
+ assert.equal(s.timer,null);
+ assert.equal(s.records[0].actual,75);
+ assert.equal(s.records[0].status,'已完成');
+ const entry=db.prepare('SELECT * FROM study_sessions').first();
+ assert.equal(entry.ended-entry.started,duration);
+ assert.equal(entry.carry,0);
+ assert.equal(entry.credited,65);
+});
+
+test('edit a completed total including zero without changing completion date or retaining carry',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const {db,act,start,stop,plan}=await rig(t);
+ const correct=actual=>[{action:'update',id:'a',timer:'correct',record:{actual}}];
+ await act(start('a'));
+ await assert.rejects(plan(correct(1)),{status:422});
+ t.mock.timers.tick(829*60000+58000);
+ await act(stop('已完成'));
+ const original=(await snapshot(db)).records[0];
+ assert.equal(original.actual,839);
+ for(const invalid of [-1,2.5,null,10000001])await assert.rejects(plan(correct(invalid)),{status:422});
+ for(const minutes of [25,0]){
+   t.mock.timers.tick(5000);
+   await act(correct(minutes));
+   const r=(await snapshot(db)).records[0];
+   assert.equal(r.actual,minutes);
+   assert.equal(r.completed,original.completed);
+   assert.equal(r.status,'已完成');
+ }
+ await act(stop('进行中'));
+ await act(start('a'));
+ t.mock.timers.tick(3000);
+ await act(stop('暂停'));
+ assert.equal((await snapshot(db)).records[0].actual,0);
 });

@@ -113,9 +113,10 @@ export async function preview(db,admin,who,state,b){
        ['start','due','week','deadline','fixed','split','minBlock','maxBlock','requires'].some(k=>JSON.stringify(before[k])!==JSON.stringify(after[k]))))
      delete after.schedule;
    const correcting=op.timer==='correct';
+   const closing=running?.task===id&&after.status!=='进行中';
    if(correcting && (mode!=='edit'||op.action!=='update'||before?.kind!=='task'||
-       before.status!=='暂停'||!Number.isInteger(rec.actual)||who.kind!=='session'))
-     fail(422,'请暂停后填写累计分钟。');
+       (!closing&&!['暂停','已完成'].includes(before.status))||!Number.isInteger(rec.actual)||who.kind!=='session'))
+     fail(422,'请在暂停、完成或结束计时时填写累计分钟。');
    if(before?.kind==='task' && running?.task!==id && (correcting ||
       (before.actual??0)!==(after.actual??0)))resetCarry.push(id);
    if(op.timer==='start'){
@@ -126,15 +127,19 @@ export async function preview(db,admin,who,state,b){
     const last=await one(db,'SELECT carry FROM study_sessions WHERE task=? ORDER BY rowid DESC LIMIT 1',id);
     clock={task:id,started:now,carry:last?.carry??0};
    }
-   if(running?.task===id && after.status!=='进行中'){
+   if(closing){
     if(mode==='undo')fail(409,'撤销前请先暂停计时。');
-    const elapsed=Math.max(0,now-running.started)+running.carry;
-    const credited=Math.floor(elapsed/60000);
-    clock={id:running.id,ended:Math.max(now,running.started),carry:elapsed%60000,credited};
-    after.actual=(after.actual??0)+credited;
+    const durationMs=Math.max(0,now-running.started);
+    const elapsed=durationMs+running.carry;
+    // A corrected value already includes the final session. Keep its raw interval.
+    const credited=correcting?Math.max(0,rec.actual-(before.actual??0)):Math.floor(elapsed/60000);
+    clock={id:running.id,taskId:id,durationMs,ended:Math.max(now,running.started),
+      carry:correcting?0:elapsed%60000,credited};
+    if(!correcting)after.actual=(after.actual??0)+credited;
    }
    // A manual estimate applies after this entry. Later sessions consume it.
    if(mode==='edit' && before?.kind==='task' && before.remaining != null &&
+      !(correcting&&before.status==='已完成'&&after.status==='已完成') &&
       rec.remaining===undefined && after.actual!==undefined){
     const delta=(after.actual??0)-(before.actual??0);
     after.remaining=Math.min(1e7,Math.max(0,before.remaining-delta));

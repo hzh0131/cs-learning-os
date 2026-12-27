@@ -100,14 +100,14 @@ async function onAction(a,id,el){
   const r=byId(id);
   s.edit={record:r,revision:s.revision};
   const projected=liveTask(r);
-  const correcting=r.status==='暂停'&&!active(r);
+  const correcting=['暂停','已完成'].includes(r.status)&&!active(r);
   dialog(r.title,(active(r)?'<p class="muted">计时中，暂停或完成后自动入账。额外补录请先暂停。</p>':'')+'<form id="tasklog"><div class="formgrid">'+
    '<label class="field">状态<select name="status">'+options(states.filter(x=>x!=='已归档'),r.status)+'</select></label>'+
    '<label class="field">优先级<select name="priority">'+options([['','未指定'],'高','中','低'],r.priority||'')+'</select></label>'+
    '<label class="field">预计总分钟<input type="number" min="0" max="10000000" name="expected" value="'+(r.expected??'')+'"></label>'+
-   (correcting?'<label class="field">累计用时（分钟，已记 '+(r.actual||0)+'）<input autofocus type="number" name="extra" min="0" max="10000000" placeholder="留空保留原计时"></label>':
+   (correcting?'<label class="field">修正累计用时（分钟，已记 '+(r.actual||0)+'）<input autofocus type="number" name="extra" min="0" max="10000000" placeholder="留空保留原计时"></label>':
    '<label class="field">本次增加分钟（已记 '+(r.actual||0)+'）<input autofocus type="number" name="extra" min="0" max="10000000" placeholder="0"></label>')+
-   (correcting?'<small class="wide muted">填写后将替换累计用时，秒数归零。继续时从修正后的时间开始。</small>':'')+
+   (correcting?'<small class="wide muted">填写任务累计总分钟，保存后替换原值并清零零头秒数。留空保留原值。原始计时区间不变。</small>':'')+
    '<label class="field wide">剩余分钟 · 顺延时作为次日预计用时<input type="number" name="remaining" min="1" max="10000000" value="'+(projected.remaining||'')+'" placeholder="'+(workLeft(projected)??'请重新估时')+'"></label>'+
    '<small class="wide muted">留空按预计减已记自动估算。手动填写本次记录后的剩余时间。</small>'+
    '<label class="field wide">追加备注<textarea name="note" rows="2" placeholder="这次做到哪里了？"></textarea></label></div>'+
@@ -122,7 +122,7 @@ async function onAction(a,id,el){
    if(event.target===left)left.dataset.edited='1';
    const input=log.elements.extra.value;
    const extra=correcting&&input!==''?Number(input)-(r.actual||0):Number(input);
-   if(active(r))return;
+   if(active(r)||correcting&&r.status==='已完成'&&log.elements.status.value==='已完成')return;
    if(!left.dataset.edited && r.remaining!=null){
     left.value=Math.max(0,r.remaining-extra)||'';
     left.placeholder='请重新估时';
@@ -175,7 +175,7 @@ document.addEventListener('submit',async e=>{
   const record={status:button?.name==='finish'?'已完成':data.get('status')};
   if(data.get('expected')!==String(r.expected??''))record.expected=data.get('expected')===''?null:Number(data.get('expected'));
   if(data.get('priority')!==(r.priority||''))record.priority=data.get('priority')||null;
-  const correct=r.status==='暂停'&&data.has('extra')&&data.get('extra')!=='';
+  const correct=['暂停','已完成'].includes(r.status)&&!active(r)&&data.has('extra')&&data.get('extra')!=='';
   if(correct)record.actual=Number(data.get('extra'));
   else if(Number(data.get('extra')))record.actual=(r.actual||0)+Number(data.get('extra'));
   const left=data.get('remaining');
@@ -214,7 +214,7 @@ document.addEventListener('change',async e=>{try{const t=e.target;
    return;
   }
   t.disabled=true;
-  try {await saveOps([{action:'update',id,record:{status:t.value}}],show)}
+  try {if(!await saveOps([{action:'update',id,record:{status:t.value}}],show))t.value=previous}
   catch(err){t.value=previous;throw err}
   finally{t.disabled=false}
   return
