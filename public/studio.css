@@ -468,3 +468,11 @@ body {
 .focus-bar [data-long-session] {flex-basis:100%;color:var(--warning);font-weight:600}
 #timer-review {max-width:min(32rem,100%);overflow-wrap:anywhere}
 #timer-review b {font-variant-numeric:tabular-nums}
+#coach-log {max-height:43vh;overflow:auto}
+#coach-log article {padding:1rem 0;border-top:1px solid var(--edge2)}
+#coach-log p,#coach-summary {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+#coach-summary {max-height:14rem;overflow:auto;font-size:.85rem}
+#coach-form fieldset {border:none;margin:0;padding:0;min-width:0;display:grid;gap:.9rem}
+#coach-form select {width:auto;max-width:100%}
+#coach-form input[type=checkbox] {width:auto;vertical-align:middle}
+#coach-form .actions {flex-wrap:wrap}

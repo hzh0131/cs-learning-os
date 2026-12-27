@@ -27,7 +27,7 @@ test('real HTTP service, SQLite persistence, CLI and MCP stdio',async()=>{
  try{
   await start();
   const page=await fetch(url);assert.equal(page.status,200);assert.match(await page.text(),/src="\/main\.js"/);
-  for(const file of ['main.js','client.js','ui.js','pages.js','admin.js','model.js','theme.js','styles.css','details.css','mark.svg']){
+  for(const file of ['coach.js','main.js','client.js','ui.js','pages.js','admin.js','model.js','theme.js','styles.css','details.css','mark.svg']){
    const res=await fetch(url+'/'+file);assert.equal(res.status,200,file);assert.ok((await res.text()).length);
   }
   const setupKey=await readFile(join(dir,'setup-key.txt'),'utf8'),salt='a'.repeat(64);
@@ -35,6 +35,13 @@ test('real HTTP service, SQLite persistence, CLI and MCP stdio',async()=>{
   assert.equal((await post('setup',{setupKey,salt,proof})).status,201);
   const login=await post('login',{proof});assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0];
+  const callback=await fetch(url+'/auth/callback?code=mock');
+  assert.match(await callback.text(),/src="\/main\.js"/);
+  assert.equal((await post('chat',{action:'start'})).status,401);
+  const authURL=new URL((await (await post('chat',{action:'start'},cookie)).json()).url);
+  assert.equal(authURL.origin,'https://auth.openai.com');
+  assert.equal(authURL.searchParams.get('redirect_uri'),url+'/auth/callback');
+  assert.equal((await post('chat',{action:'finish',state:'invalid'},cookie)).status,403);
   const generated=await post('security/token',{proof,label:'CLI integration',scope:'write',days:1},cookie);assert.equal(generated.status,201);
   env.LEARNING_TOKEN=(await generated.json()).token;
   const summary=JSON.parse(await execute('tools/cli.mjs',['summary'],'',env));assert.equal(summary.revision,0);assert.equal(summary.chaptersDone,0);assert.equal(summary.tasks,0);

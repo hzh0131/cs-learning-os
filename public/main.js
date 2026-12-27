@@ -1,3 +1,4 @@
+import {coachPage,loadCoach,finishLogin,coachAction,askCoach,resetCoach} from './coach.js';
 import {openPlanner} from './day-planner.js';
 import {timerBar,tick,sessions,active,liveTask} from './timer.js';
 import {pressureDetail} from './agenda.js';
@@ -19,23 +20,24 @@ const app=$('#app');let authenticated=false,setupKey=new URLSearchParams(locatio
 if(setupKey)history.replaceState(null,'',location.pathname);
 $('.skiplink').addEventListener('click',e=>{const main=$('#main');if(main){e.preventDefault();main.tabIndex=-1;main.focus()}});
 const brand='<div class="brand"><span class="brandmark">'+icon('stack')+'</span><div class="brandname">栈间<small>CS Learning OS</small></div></div>';
-const navIcon=k=>k==='bridge'?'manage':k==='classes'?'assets':k==='stats'?'abilities':k;
+const navIcon=k=>['coach','bridge'].includes(k)?'manage':k==='classes'?'assets':k==='stats'?'abilities':k;
 function lock(){
- drafts.clear();authenticated=false;s.records=[];s.timer=null;s.history=[];s.budget=null;s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
+ resetCoach();drafts.clear();authenticated=false;s.records=[];s.timer=null;s.history=[];s.budget=null;s.security=null;s.bridge=null;s.selected.clear();s.edit=null;if($('#dialog').open)close();
  const setup=!s.initialized;
  app.innerHTML='<main class="loginwrap" id="main"><section class="loginart">'+brand+'<div><div class="eyebrow">STACK SPACE</div><h1>这一周，<br>从今天开始。</h1><p>安排每日任务，记录学习进度。</p></div>'+'</section><section class="logincard"><div class="eyebrow">PERSONAL WORKSPACE</div><h2>'+(setup?'建立你的工作台':'欢迎回来')+'</h2><p class="muted">'+(setup?'设置一个只有你知道的管理员密码，开始记录学习进度。':'输入管理员密码，继续上次的学习。')+'</p><form id="authform">'+(setup&&!setupKey?'<label class="field">初始化密钥<input name="key" type="password" required autocomplete="off"></label>':'')+'<label class="field">管理员密码<input type="password" name="pass" autocomplete="'+(setup?'new-password':'current-password')+'" '+(setup?'minlength="12" maxlength="300" placeholder="至少 12 个字符"':'')+' required></label>'+(setup?'<label class="field">再次输入密码<input type="password" name="repeat" required autocomplete="new-password"></label>':'')+'<p class="auth-error notice-error" role="alert"></p><button class="primary">'+(setup?'创建并进入':'进入工作台')+'</button></form><p class="muted">'+(setup?'本地双击启动脚本会自动填入初始化密钥。':'此浏览器最多保持登录 90 天，可在设置中随时撤销。')+'</p></section></main>';
 }
-async function boot(){const conf=await api('bootstrap');Object.assign(s,conf);
+async function boot(){if(location.pathname==='/auth/callback')await finishLogin();const conf=await api('bootstrap');Object.assign(s,conf);
  if(conf.initialized){try{await refresh();authenticated=true;await navigate(location.hash.slice(1)||'home',false);return}catch(e){if(!/登录|令牌/.test(e.message))throw e}}
  lock();
 }
-function nav(){return [['学习空间',['home','outside','classes','plan','routes','projects']],['长期积累',['goals','abilities','assets','stats']],['管理',['manage','bridge','settings']]].map(([label,keys])=>'<div class="navgroup"><div class="navlabel">'+label+'</div>'+keys.map(k=>'<button class="navitem '+(s.section===k?'active':'')+'" '+(s.section===k?'aria-current="page"':'')+' data-a="nav" data-id="'+k+'">'+icon(navIcon(k))+'<span>'+pageInfo[k][0]+'</span></button>').join('')+'</div>').join('')}
+function nav(){return [['学习空间',['home','outside','classes','plan','routes','projects','coach']],['长期积累',['goals','abilities','assets','stats']],['管理',['manage','bridge','settings']]].map(([label,keys])=>'<div class="navgroup"><div class="navlabel">'+label+'</div>'+keys.map(k=>'<button class="navitem '+(s.section===k?'active':'')+'" '+(s.section===k?'aria-current="page"':'')+' data-a="nav" data-id="'+k+'">'+icon(navIcon(k))+'<span>'+pageInfo[k][0]+'</span></button>').join('')+'</div>').join('')}
 async function show(){
  if(!authenticated)return;
  if(['settings','manage'].includes(s.section))s.security=await api('security');
+ if(s.section==='coach'){await loadCoach();if(!authenticated)return}
  if(s.section==='bridge')s.bridge=await api('bridge');
  const offsets=new Map([...app.querySelectorAll('.entries')].map(e=>[e.dataset.scope,e.scrollTop]));
- const body=s.section==='bridge'?bridgePage():s.section==='manage'?managePage():s.section==='settings'?settingsPage():businessPage();
+ const body=s.section==='coach'?coachPage():s.section==='bridge'?bridgePage():s.section==='manage'?managePage():s.section==='settings'?settingsPage():businessPage();
  app.innerHTML='<div class="shell studio"><aside class="sidebar" aria-label="侧栏">'+brand+'<nav>'+nav()+'</nav></aside><button class="scrim" data-a="menu" aria-label="关闭导航"></button><main class="main" id="main"><header class="topbar"><div class="lnav"><button class="mobilemenu iconbtn" data-a="menu" aria-label="展开导航">'+icon('menu')+'</button>'+(['home','outside','classes'].includes(s.section)?weekHeader():'<div class="breadcrumbs">我的工作台　/　'+pageInfo[s.section][0]+'</div>')+'</div><div class="toolbar">'+action('search',icon('search')+'<span class="sr">搜索</span> <span>搜索</span><kbd>Ctrl K</kbd>','','button')+action('new',icon('plus')+'<span class="sr">新建任务</span> 新建任务','task','primary')+'</div></header>'+timerBar()+body+'</main></div>';
  bindMap(app);
  updateCapacity(app);
@@ -72,6 +74,7 @@ function policyError(e){
  else notify(e.message);
 }
 async function onAction(a,id,el){
+ if(a.startsWith('coach-'))return coachAction(a,id,show);
  if(a==='pressure')return dialog('时间压力明细',pressureDetail());
  if(a==='sessions')return sessions(id);
  if(a==='pause-clock')return saveOps([{action:'update',id,record:{status:'暂停'}}],show);
@@ -163,6 +166,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-a]'
 document.addEventListener('submit',async e=>{
  const f=e.target;e.preventDefault();const button=e.submitter;if(button)button.disabled=true;
  try{
+ if(f.id==='coach-form')return await askCoach(f,show);
  if(f.id==='authform'){
   const data=new FormData(f),p=data.get('pass'),setup=!s.initialized;
   if(setup&&p!==data.get('repeat'))throw Error('两次输入的密码不同。');

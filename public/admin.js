@@ -111,7 +111,7 @@ export function bridgePage(){
  '<div class="grid2">'+section('Google Sheets · '+health,
  info([['自动同步',!b.url?'未配置':b.paused?'已暂停':'已开启'],['上次成功',when(b.success)],['数据库版本','v'+b.revision],['上次检查剩余命令',b.success?b.pending:'未知']])+
  '<div class="actions">'+button('manual','手动同步','primary')+button('test','测试连接')+button(b.paused?'resume':'pause',b.paused?'恢复自动同步':'暂停自动同步')+'</div>')+
- section('ChatGPT 督导',info([['最近执行成功',ok?when(ok.stamp):'尚无成功回执'],['最近处理结果',recent?.status||'暂无命令']])+
+ section('外部督导回执',info([['最近执行成功',ok?when(ok.stamp):'尚无成功回执'],['最近处理结果',recent?.status||'暂无命令']])+
  '<p class="muted">这里显示命令回执，无法检测 ChatGPT 定时任务是否开启。</p>'+
  (b.url?'<a class="button" target="_blank" rel="noopener noreferrer" href="'+esc(b.url)+'">查看同步工作簿 ↗</a>':'') )+'</div>'+
  section('学习调度偏好','<form id="bridge-prefs"><label class="field">目标、教材与实验、时间预算、考试保护期和休息日<textarea rows="5" name="rules" maxlength="12000">'+esc(byId('bridge.preferences')?.description||'')+'</textarea></label><p class="muted">保存在学习笔记并同步到私有表，请勿填写密码或密钥。</p><button class="button">保存偏好</button></form>')+

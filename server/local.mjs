@@ -1,3 +1,4 @@
+import {chatService} from './chatgpt.mjs';
 import http from 'node:http';
 import {mkdirSync,existsSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -12,16 +13,17 @@ const db=connect(join(dir,'learning.sqlite')), keyfile=join(dir,'setup-key.txt')
 if(!db.prepare('SELECT id FROM admin').first()&&!existsSync(keyfile))writeFileSync(keyfile,random(),{mode:0o600,flag:'wx'});
 const secret=existsSync(keyfile)?readFileSync(keyfile,'utf8').trim():'';
 const port=Number(process.env.PORT||4173),host='127.0.0.1',origin='http://'+host+':'+port;
+const chat=chatService(dir,origin);
 const types={js:'text/javascript',css:'text/css',html:'text/html',svg:'image/svg+xml'};
 const assets=new Map(readdirSync(join(root,'public')).map(name=>['/'+name,name]));
 function asset(path){
- const name=assets.get(path==='/'?'/index.html':path);return name?new Response(readFileSync(join(root,'public',name)),{headers:{'Content-Type':types[name.split('.').pop()]+'; charset=utf-8'}}):new Response('Not found',{status:404});
+ const name=assets.get(path==='/auth/callback'||path==='/'?'/index.html':path);return name?new Response(readFileSync(join(root,'public',name)),{headers:{'Content-Type':types[name.split('.').pop()]+'; charset=utf-8'}}):new Response('Not found',{status:404});
 }
 const server=http.createServer(async(input,out)=>{
  try{
   if(input.headers.host!==host+':'+port||!input.url.startsWith('/')||input.url.startsWith('//')){out.writeHead(403).end();return}
   const request=new Request(origin+input.url,{method:input.method,headers:{...input.headers,'CF-Connecting-IP':'loopback'},...(['GET','HEAD'].includes(input.method)?{}:{body:input,duplex:'half'})});
-  const res=await handle(request,{DB:db,SETUP_KEY:secret},asset);
+  const res=await handle(request,{DB:db,SETUP_KEY:secret,chat},asset);
   out.writeHead(res.status,Object.fromEntries(res.headers));out.end(Buffer.from(await res.arrayBuffer()));
  }catch{out.writeHead(500).end()}
 });

@@ -26,6 +26,13 @@ async function route(req,env,asset){
  if(path==='setup'&&req.method==='POST')return setup(req,env,admin,await body(req));
  if(path==='login'&&req.method==='POST')return login(req,db,admin,await body(req));
  const who=await identify(req,db);
+ if(path==='chat'){
+  if(who.kind!=='session'||req.method!=='POST'||req.headers.get('Origin')!==url.origin)fail(403,'请在工作台登录后使用。');
+  const b=await body(req);
+  if(!env.chat){if(b.action==='status')return json({local:false});fail(403,'请使用本机版连接 ChatGPT。')}
+  return json(await env.chat(who.id,b));
+ }
+ if(path==='logout'&&req.method==='POST'&&env.chat)await env.chat(who.id,{action:'disconnect'});
  if(path==='budget')return budget(req,db,who);
  if(path==='bridge')return bridge(req,env,who);
  if(path==='logout'||path==='security'||path.startsWith('security/'))return security(req,db,admin,who,path,req.method==='POST'?await body(req):{});
