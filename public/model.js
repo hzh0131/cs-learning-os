@@ -7,12 +7,15 @@ export const counted=t=>plannedTask(t)&&t.status!=='跳过';
 export const mastery=['未学习','正在学习','初步理解','能够解释','能够应用','熟练掌握','需要复习'];
 const any=Object.keys(kinds);
 export const fields={
+ deadline:['硬截止时间（北京）','datetime-local'],fixed:['固定开始时间（北京）','datetime-local'],
+ split:['允许拆分',['允许','不允许']],minBlock:['最短连续分钟','number'],maxBlock:['最长连续分钟','number'],
+ energy:['精力需求',['高','中','低']],deferrals:['累计顺延次数','number'],schedule:['推荐日程','schedule'],
  remaining:['剩余分钟（留空自动估算）','number'],
  description:['说明 / Markdown','text'], status:['状态',states], priority:['优先级',['高','中','低']], track:['类别',['主线','支线','课内']], week:['所属周（周一）','monday'],start:['开始日期','date'],due:['截止日期','date'],expected:['预计分钟','number'],actual:['实际分钟','number'],order:['排序值','number'],next:['下一步行动','text'],url:['代码或资料链接','url'],stage:['阶段 / 版本','line'],stack:['技术栈','line'],features:['功能与成果','text'],issues:['难点 / 已知问题','text'],review:['总结 / 复盘','text'],evidence:['学习证据 / 测试结果','text'],level:['掌握程度',mastery],lastReview:['最近复习','date'],scope:['目标周期',['长期','学期','月度','周度']],date:['记录日期','date'],
  routes:['关联路线','refs',['route']],projects:['关联项目','refs',['project']],concepts:['关联知识点','refs',['concept']],chapters:['关联章节','refs',['chapter']],goals:['关联目标','refs',['goal']],abilities:['成长能力','refs',['ability']],requires:['前置记录','refs',any],links:['相关记录 / 学习证据','refs',any]};
 const common=['description','status','order'];
 export const layout=Object.fromEntries(Object.entries({
- task:'week priority track start due expected actual remaining routes projects concepts chapters goals abilities requires links url evidence next review',
+ task:'week priority track start due expected actual remaining deadline fixed split minBlock maxBlock energy deferrals schedule routes projects concepts chapters goals abilities requires links url evidence next review',
  week:'week goals routes next review links',route:'stage goals concepts requires links url next review',chapter:'stage routes concepts requires projects links issues evidence review url next',
  concept:'level lastReview routes projects requires links evidence issues',project:'stage stack features issues evidence next review routes goals concepts abilities links url',
  milestone:'due projects goals links next',test:'date projects chapters links evidence url',goal:'scope start due stage routes projects abilities links next review',

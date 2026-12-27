@@ -5,6 +5,7 @@ const root=fileURLToPath(new URL('../',import.meta.url)),out=join(root,'dist');
 mkdirSync(join(out,'server'),{recursive:true});mkdirSync(join(out,'public'),{recursive:true});
 for(const name of ['app','auth','data','common','bridge','commands','mirror','google','budget'])cpSync(join(root,'server',name+'.mjs'),join(out,'server',name+'.mjs'));
 cpSync(join(root,'public/model.js'),join(out,'public/model.js'));
+cpSync(join(root,'public/planner.js'),join(out,'public/planner.js'));
 cpSync(join(root,'public/budget.js'),join(out,'public/budget.js'));
 const assets=Object.fromEntries(readdirSync(join(root,'public')).map(n=>['/'+n,readFileSync(join(root,'public',n),'utf8')]));
 const worker=`import {sync} from './bridge.mjs';

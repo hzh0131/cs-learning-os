@@ -1,3 +1,4 @@
+import {savedPlan} from './day-planner.js';
 import {timeline} from './timeline.js';
 import {beijing,dayPlan} from './budget.js';
 import {timerButton,active,metrics,liveTask} from './timer.js';
@@ -105,7 +106,7 @@ function column(d,items,max,i){
 
 function taskLine(t,i) {
   const range=t.start&&t.due&&t.start!==t.due?short(t.start)+'–'+short(t.due):short(t.start||t.due||'')||'待安排';
-  const meta=[t.track==='课内'&&'课内',range,t.expected?t.expected+' 分':'未估时',!active(t)&&workLeft(t)&&counted(t)&&!done(t)?'剩余 '+workLeft(t)+' 分':'',!active(t)&&t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
+  const meta=[t.track==='课内'&&'课内',range,t.deadline&&'硬截止 '+t.deadline.replace('T',' '),t.expected?t.expected+' 分':'未估时',!active(t)&&workLeft(t)&&counted(t)&&!done(t)?'剩余 '+workLeft(t)+' 分':'',!active(t)&&t.actual?'已记 '+t.actual+' 分':'',t.priority==='高'?'高优先级':''].filter(Boolean);
   return '<div data-pair="'+i+'" class="entry '+hue(t)+(done(t)?' finished':'')+'">'+
     '<div class="entrytop">'+action('toggle-task','<span class="sr">'+(done(t)?'重新打开':'完成')+esc(t.title)+'</span><i></i>',t.id,'tick')+
     action('view','<strong><em>'+number(i)+'</em>'+esc(t.title)+'</strong><small>'+esc(meta.join(' · '))+(active(t)?' · <span data-live-task="'+esc(t.id)+'">'+metrics(t)+'</span>':'')+'</small>',t.id,'taskname')+'</div>'+
@@ -149,7 +150,10 @@ export function capacity(tasks,now=new Date(),days=null){
   const progress=breakdown(visible,daily);
   const open=all.filter(t=>!done(t));
   // Split only outstanding work over the days still available.
-  const share=t=>(workLeft(t)??0)/(t.due ? 1+(Date.parse(t.due)-Date.parse(date))/86400000 : 1);
+  const share=t=>{
+    const last=[t.due||date,t.deadline?.slice(0,10)||t.due||date].sort()[0];
+    return (workLeft(t)??0)/Math.max(1,1+(Date.parse(last)-Date.parse(date))/86400000);
+  };
   const needed=sum(open,share);
   const coursework=sum(open.filter(t=>t.track==='课内'),share);
   return {...progress,...pressure(needed,remaining),skips:visible.filter(skipped).length,
@@ -216,7 +220,7 @@ export function home(){
     '<div class="meter completion"><em>计划完成</em><b></b><div class="stack-slot"></div><span></span></div>'+
     '<button type="button" data-a="pressure" class="meter pressure" title="查看时间压力计算依据"><em>时间占用</em><b></b><progress max="1" aria-label="今日未完成计划占剩余时间"></progress><span></span></button>'+
     '<div class="daydetail">剩余工作量 / 可用时间<small class="balance"></small></div></div>'+
-    '<div class="daylinks">'+['os','course'].map(id=>action('jump-today','<em></em><strong></strong>'+icon('right'),id,'daylink')).join('')+'</div></section><section class="today-clock"><div id="today-strip"></div>'+action('budget','调整作息','','button')+'</section>')+
+    '<div class="daylinks">'+['os','course'].map(id=>action('jump-today','<em></em><strong></strong>'+icon('right'),id,'daylink')).join('')+'</div></section><section class="today-clock"><div id="today-strip"></div>'+'<div class="plan-buttons">'+action('planner','今日排程','','primary')+action('budget','调整作息','','button')+'</div></section>'+savedPlan())+
     '<section class="timeline"><div class="weekstat"><div>整周完成 <b>'+count(tasks)+' / '+planCount(tasks)+' 项</b></div>'+
     segments(weekProgress)+
     '<small>实际记录 '+minutes+' 分钟</small><div class="switches">'+chip('all','整周')+chip('pending','待安排 '+pending.filter(t=>counted(t)&&!done(t)).length)+'</div></div>'+
@@ -236,5 +240,5 @@ export function pressureDetail(){
     '<p>距午夜 '+(1440-minute)+' 分，扣除睡眠 '+totals.sleep+' 分、课程 '+totals.course+' 分、其他占用 '+totals.busy+' 分、机动 '+reserve+' 分。</p>'+
     '<p>课外 '+fmt(p.outside)+' 分 ＋ 课内 '+fmt(p.coursework)+' 分</p><strong>'+
     (p.remaining?fmt(p.needed)+' ÷ '+p.remaining+' ≈ '+Math.round(100*p.ratio)+'%':'今日已无可用时间')+'</strong>'+
-    '<p class="muted">暂停任务仍计入。跨日任务按剩余天数均摊，'+p.unknown+' 项待估时未计入。</p>';
+    '<p class="muted">暂停任务仍计入。跨日任务按剩余天数均摊，取计划结束与硬截止中较早的一天，'+p.unknown+' 项待估时未计入。</p>';
 }

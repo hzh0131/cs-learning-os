@@ -1,5 +1,7 @@
 import {workLeft} from '../public/budget.js';
-import {taskStates,kinds,fields,layout,monday,shift} from '../public/model.js';
+import {plan} from '../public/planner.js';
+import {beijing} from '../public/budget.js';
+import {day,taskStates,kinds,fields,layout,monday,shift} from '../public/model.js';
 import {all,one,query,fail,sign,equal,digest} from './common.mjs';
 const metadata=['id','kind','title','version','created','updated','completed'];
 const ordinary=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['version','created','updated','completed'].includes(k)));
@@ -15,6 +17,11 @@ function validate(r){
   if(!layout[r.kind].includes(k))fail(422,'此记录不支持字段 '+k);
   const [label,type]=fields[k];let ok=true;
   if(Array.isArray(type))ok=(k==='status'&&r.kind==='task'?taskStates:type).includes(v);
+  else if(type==='datetime-local')ok=typeof v==='string'&&/^\d{4}-\d\d-\d\dT[0-2]\d:[0-5]\d$/.test(v)&&
+    Number.isFinite(Date.parse(v+'Z'))&&new Date(v+'Z').toISOString().startsWith(v);
+  else if(type==='schedule')ok=v&&typeof v.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(v.date)&&
+    typeof v.locked==='boolean'&&Array.isArray(v.slots)&&v.slots.length>0&&v.slots.every((pair,i,a)=>
+      Array.isArray(pair)&&pair.length===2&&pair.every(Number.isInteger)&&pair[0]>=(i?a[i-1][1]:0)&&pair[0]<pair[1]&&pair[1]<=1440);
   else if(type==='refs')ok=Array.isArray(v)&&v.length<=64&&new Set(v).size===v.length&&v.every(validId);
   else if(type==='number')ok=Number.isSafeInteger(v)&&v>=0&&v<=1e7;
   else if(['date','monday'].includes(type))ok=typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&!isNaN(Date.parse(v))&&new Date(v).toISOString().startsWith(v)&&(type!=='monday'||monday(v)===v);
@@ -22,6 +29,9 @@ function validate(r){
   else ok=typeof v==='string'&&v.length<=(type==='line'?240:12000);
   if(!ok)fail(422,'请检查「'+label+'」的格式或长度。');
  }
+ if((r.minBlock??1)<1||(r.maxBlock??1440)>1440||(r.minBlock??1)>(r.maxBlock??1440))
+   fail(422,'连续时间须为 1 至 1440 分钟，最短不能超过最长。');
+ if(r.fixed&&r.deadline&&r.fixed>=r.deadline)fail(422,'固定开始必须早于硬截止。');
  if(r.start&&r.due&&r.start>r.due)fail(422,'截止日期早于开始日期。');
  if(r.kind==='task'&&!r.week||r.kind==='week'&&!r.week)fail(422,'任务和周计划必须归属某一周。');
  if(r.kind==='time'&&(!r.date||!Number.isInteger(r.actual)))fail(422,'时间记录需要日期和分钟数。');
@@ -48,6 +58,21 @@ export async function preview(db,admin,who,state,b){
  const resetCarry=[];
  if(running && mode==='restore')fail(409,'恢复前请先暂停计时。');
  const original=new Map(state.records.map(r=>[r.id,r])), next=new Map(original);let ops=b.ops;
+ let scheduleGuard;
+ if(b.planner){
+   const {date,from,pins,version}=b.planner;
+   const current=beijing(new Date(now)).minute;
+   if(mode!=='edit'||who.kind!=='session'||running)fail(409,'请先暂停当前计时，再确认排程。');
+   if(date!==day(new Date(now))||!Number.isInteger(from)||from<current||from>Math.min(1440,current+2)||
+      !Array.isArray(pins)||pins.some(p=>!p||!original.has(p.id)||!Number.isInteger(p.start)||p.start<0||p.start>=1440))
+     fail(409,'预览已过期或锁定时间无效，请重新排程。');
+   const row=await one(db,'SELECT version,days FROM time_budget WHERE id=1');
+   if(version!==row.version)fail(409,'作息已改变，请刷新后重新排程。');
+   const result=plan(state.records,JSON.parse(row.days),b.planner);
+   if(JSON.stringify(result.ops)!==JSON.stringify(ops)||pins.some(p=>!result.blocks.some(x=>x.t.id===p.id&&x.at===p.start)))
+     fail(409,'日程或锁定时间冲突，请重新排程。');
+   scheduleGuard={version,date,from};
+ }
  if(mode==='restore'){
   if(b.backup?.schema!==1||b.backup?.partial!==false||!Array.isArray(b.backup.records)||b.backup.records.some(r=>!r||typeof r!=='object'||Array.isArray(r)))fail(422,'需要完整的版本 1 业务备份。');
   const restored=new Set(b.backup.records.map(r=>r?.id));
@@ -81,6 +106,12 @@ export async function preview(db,admin,who,state,b){
    if(op.action==='create'&&before||op.action==='update'&&!before)fail(409,'记录已存在或已移除。');
    if(!rec||typeof rec!=='object'||Array.isArray(rec)||['version','created','updated','completed','__proto__','constructor','prototype'].some(k=>Object.hasOwn(rec,k)))fail(422,'记录字段无效。');
    after={...(op.action==='update'?ordinary(before):{status:'未开始'}),...rec,id};
+   if(!scheduleGuard&&mode!=='restore'&&mode!=='undo'&&Object.hasOwn(rec,'schedule'))
+     fail(422,'请通过今日排程修改日程。');
+   if(mode==='edit'&&before?.schedule&&!scheduleGuard&&
+      (['已完成','顺延','跳过','已归档'].includes(after.status)||
+       ['start','due','week','deadline','fixed','split','minBlock','maxBlock','requires'].some(k=>JSON.stringify(before[k])!==JSON.stringify(after[k]))))
+     delete after.schedule;
    const correcting=op.timer==='correct';
    if(correcting && (mode!=='edit'||op.action!=='update'||before?.kind!=='task'||
        before.status!=='暂停'||!Number.isInteger(rec.actual)||who.kind!=='session'))
@@ -131,6 +162,9 @@ export async function preview(db,admin,who,state,b){
    const left=workLeft(after);
    if(left===null)delete copy.expected;
    else copy.expected=left;
+   copy.deferrals=(after.deferrals||0)+1;
+   delete copy.schedule;
+   delete copy.fixed;
    delete copy.remaining;
    delete copy.actual;
    for(const key of ['start','due'])if(copy[key])copy[key]=shift(copy[key],1);
@@ -141,7 +175,7 @@ export async function preview(db,admin,who,state,b){
   }
  }
  graph(next);if(!diff.length)fail(422,'方案没有产生变化。');
- const data={ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+(clock?30000:600000),mode,diff,...(resetCarry.length?{resetCarry}:{}),...(clock?{clock}:{})};
+ const data={...(scheduleGuard?{scheduleGuard}:{}),ticket:crypto.randomUUID(),who:who.id,revision:state.revision,expires:Date.now()+(clock?30000:600000),mode,diff,...(resetCarry.length?{resetCarry}:{}),...(clock?{clock}:{})};
  if(new TextEncoder().encode(JSON.stringify(data)).length>700000)fail(413,'变更预览超过 700 KB，请缩小修改范围。整库迁移请参考部署手册。');
  return {data,signature:await sign(admin.signing,data),counts:{create:diff.filter(x=>!x.before).length,update:diff.filter(x=>x.before&&x.after).length,move:diff.filter(x=>x.before&&x.after&&x.before.week!==x.after.week).length,delete:diff.filter(x=>!x.after).length}};
 }
@@ -151,6 +185,11 @@ export async function commit(db,admin,who,b,reauth,receipt=null){
  const replay=async()=>one(db,'SELECT revision FROM journal WHERE ticket=?',data.ticket);
  const old=await replay();if(old)return {...old,replayed:true};
  if(data.expires<Date.now())fail(410,'预览已过期，请重新预览。');
+ if(data.scheduleGuard){
+   const {version,date,from}=data.scheduleGuard;
+   if(day()!==date||beijing(new Date()).minute>from||(await one(db,'SELECT version FROM time_budget WHERE id=1')).version!==version)
+     fail(409,'作息或时间已变化，请重新排程。');
+ }
  const {diff,revision}=data;
  if(data.mode==='restore'||diff.some(d=>!d.after)){if(who.kind!=='session')fail(403,'需要网页管理员。');await reauth()}
  const writes=diff.filter(d=>d.after).map(({after})=>{const {id,kind,title,created,updated,version,...fields}=after;return [id,kind,title,JSON.stringify(fields),version,created,updated]});

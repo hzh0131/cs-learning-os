@@ -1,3 +1,4 @@
+import {openPlanner} from './day-planner.js';
 import {timerBar,tick,sessions,active,liveTask} from './timer.js';
 import {pressureDetail} from './agenda.js';
 import {openBudget} from './week-editor.js';
@@ -49,7 +50,7 @@ async function navigate(key,push=true){if(!Object.hasOwn(pageInfo,key))key='home
 function detail(id){
  const r=byId(id);if(!r)throw Error('找不到这条记录，请刷新。');
  const back=s.records.filter(x=>layout[x.kind].some(k=>fields[k][1]==='refs'&&x[k]?.includes(id)));
- const displayed=layout[r.kind].filter(k=>!['description','status'].includes(k)&&r[k]!=null&&r[k]!==''&&(!Array.isArray(r[k])||r[k].length));
+ const displayed=layout[r.kind].filter(k=>!['description','status','schedule'].includes(k)&&r[k]!=null&&r[k]!==''&&(!Array.isArray(r[k])||r[k].length));
  const values=displayed.map(k=>{const [label,type]=fields[k],v=r[k];
  return '<dt>'+esc(label)+'</dt><dd>'+(type==='refs'?v.map(ref=>action('view',esc(byId(ref)?.title||ref),ref,'ghost')).join(' '):type==='url'?'<a href="'+esc(v)+'" target="_blank" rel="noreferrer">打开资料链接</a>':type==='text'?markdown(v):esc(v))+'</dd>';
  }).join('');
@@ -74,6 +75,7 @@ async function onAction(a,id,el){
  if(a==='pressure')return dialog('时间压力明细',pressureDetail());
  if(a==='sessions')return sessions(id);
  if(a==='pause-clock')return saveOps([{action:'update',id,record:{status:'暂停'}}],show);
+ if(a==='planner')return openPlanner(show);
  if(a==='budget')return openBudget(show);
  if(a==='close'){close();return}
  if(a==='nav'){if($('#dialog').open)close();await navigate(id);return}
@@ -140,7 +142,7 @@ async function onAction(a,id,el){
  }
  if(a==='new'){edit(newRecord(id));return}
  if(a==='edit'){edit(byId(id));return}
- if(a==='copy'){const {version,created,updated,completed,...r}=byId(id);edit({...r,id:uuid(),title:r.title+'（副本）'});return}
+ if(a==='copy'){const {version,created,updated,completed,schedule,deferrals,...r}=byId(id);edit({...r,id:uuid(),title:r.title+'（副本）'});return}
  if(a==='done'||a==='archive'){await saveOps([{action:'update',id,record:{status:a==='done'?'已完成':'已归档'}}],show);return}
  if(a==='delete'){await displayPreview({revision:s.revision,ops:[{action:'delete',id}]});return}
  if(a==='kind'){s.kind=id;s.filters={};s.selected.clear();await show();return}

@@ -225,7 +225,8 @@ function relationField(key, record, records) {
 }
 
 function field(key, record, allRecords) {
-  const [label, fieldType] = fields[key];
+  const [name, fieldType] = fields[key];
+  const label=record.kind==='task'&&key==='due'?'计划结束日期':name;
   const type=key==='status'&&record.kind==='task'?taskStates:fieldType;
   const current = record[key] ?? '';
   const required = key === 'week' && ['week','task'].includes(record.kind) ||
@@ -246,18 +247,20 @@ function field(key, record, allRecords) {
 }
 
 function form(record, allRecords) {
-  const keys = layout[record.kind] || [];
+  const keys = (layout[record.kind] || []).filter(k=>!['schedule','deferrals'].includes(k));
+  const planning=keys.filter(k=>['deadline','fixed','split','minBlock','maxBlock','energy'].includes(k));
   const main = (primaryFields[record.kind] || []).filter(key => keys.includes(key));
-  const extra = keys.filter(key => !main.includes(key) && fields[key][1] !== 'refs');
+  const extra = keys.filter(key => !planning.includes(key) && !main.includes(key) && fields[key][1] !== 'refs');
   const refs = keys.filter(key => fields[key][1] === 'refs');
   const render = subset => subset.map(key => field(key, record, allRecords)).join('');
-  return `<form id="record-form" autocomplete="off"><div class="formgrid"><label class="field wide" for="field-title">${esc(kinds[record.kind])}名称<input id="field-title" name="title" required maxlength="160" value="${esc(record.title)}"></label>${render(main)}</div>${refs.length ? `<details class="editor-group"><summary>关联记录</summary><div class="formgrid">${render(refs)}</div></details>` : ''}${extra.length ? `<details class="editor-group"><summary>更多字段</summary><div class="formgrid">${render(extra)}</div></details>` : ''}<div class="actions"><button type="button" class="ghost" data-a="close">取消</button><button type="submit" class="primary">保存记录</button></div></form>`;
+  return `<form id="record-form" autocomplete="off"><div class="formgrid"><label class="field wide" for="field-title">${esc(kinds[record.kind])}名称<input id="field-title" name="title" required maxlength="160" value="${esc(record.title)}"></label>${render(main)}</div>${planning.length ? `<details class="editor-group"><summary>排程设置 · 截止与拆分</summary><p class="muted">计划日期随顺延移动，硬截止时间保持不变。默认整段安排，前置任务在关联记录中设置。</p><div class="formgrid">${render(planning)}</div></details>` : ''}${refs.length ? `<details class="editor-group"><summary>关联记录</summary><div class="formgrid">${render(refs)}</div></details>` : ''}${extra.length ? `<details class="editor-group"><summary>更多字段</summary><div class="formgrid">${render(extra)}</div></details>` : ''}<div class="actions"><button type="button" class="ghost" data-a="close">取消</button><button type="submit" class="primary">保存记录</button></div></form>`;
 }
 
 function readForm(record, element) {
   const data = new FormData(element);
   const result = {id:record.id, kind:record.kind, title:String(data.get('title') || '').trim()};
   for (const key of layout[record.kind]) {
+    if (['schedule','deferrals'].includes(key)) continue;
     const type = fields[key][1];
     const value = type === 'refs' ? data.getAll(key) : data.get(key);
     const blank = value === null || value === '' || Array.isArray(value) && !value.length;
